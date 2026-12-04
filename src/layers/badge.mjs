@@ -10,12 +10,12 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const MARK = '/* agarmor-badge v14 */'
+export const MARK = '/* agarmor-badge v15 */'
 export const OLD_MARKS = [
   '/* agarmor-badge v1 */', '/* agarmor-badge v2 */', '/* agarmor-badge v3 */', '/* agarmor-badge v4 */',
   '/* agarmor-badge v5 */', '/* agarmor-badge v6 */', '/* agarmor-badge v7 */', '/* agarmor-badge v8 */',
   '/* agarmor-badge v9 */', '/* agarmor-badge v10 */', '/* agarmor-badge v11 */', '/* agarmor-badge v12 */',
-  '/* agarmor-badge v13 */', MARK,
+  '/* agarmor-badge v13 */', '/* agarmor-badge v14 */', MARK,
 ]
 export const TEXT = '无限N代'
 export const SOURCE = 'https://openorigin.link/'
@@ -31,8 +31,34 @@ export function logoSrc() {
   return 'data:image/webp;base64,' + readFileSync(B64_PATH, 'utf8').trim()
 }
 
-export const badgeJs = (logoSrcUrl = '') => `(() => {
-  const V = 21
+/**
+ * 生成注入渲染进程的脚本。
+ * watermark=false 只留角标：不插水印节点，也不把应用底色打透明
+ * （打透明是为了让水印透出来，水印关掉后必须一起停，否则正文会浮在窗口底色上）。
+ */
+export const badgeJs = (logoSrcUrl = '', { watermark = true } = {}) => {
+  // 水印相关的样式：水印本体 + 把应用底色打透明（后者是水印能透出来的前提）
+  const wmCss = watermark
+    ? [
+      /* 背景水印：用原图 logo，整窗居中；放到内容背后（z=-1），应用自己的白底被打透明后就能透出来 */
+      '#agarmor-watermark{position:fixed;left:0;top:0;display:flex;align-items:center;justify-content:center;',
+      'pointer-events:none;z-index:-1;user-select:none;transition:none;overflow:hidden}',
+      '#agarmor-watermark img{width:auto;max-width:100%;max-height:100%;height:auto;',
+      'opacity:.8;image-rendering:-webkit-optimize-contrast}',
+      '#agarmor-watermark span{white-space:nowrap;font-family:system-ui,"Segoe UI","Microsoft YaHei",sans-serif;',
+      'font-weight:900;font-style:italic;color:#3CFF2E;opacity:.7;',
+      'text-shadow:0 0 22px rgba(60,255,46,.75),0 0 60px rgba(60,255,46,.45)}',
+      /* 隐藏应用自带的白底 / 面板底色，让 logo 成为背景 */
+      'html,body{background:transparent!important}',
+      '.agy-home{background:transparent!important}',
+      /* 顺手把应用自带的那个灰色 A 标记收掉，背景只留我们的 logo */
+      'svg.home-greeting-mark{display:none!important}',
+    ].join('')
+    : ''
+
+  return `(() => {
+  const V = 22
+  const WM = ${watermark ? 'true' : 'false'}
   const LOGO = ${JSON.stringify(logoSrcUrl)}
 
   // 样式与水印放在版本守卫之前：样式升级必须能打进已有的 style 节点
@@ -52,23 +78,12 @@ export const badgeJs = (logoSrcUrl = '') => `(() => {
         'box-shadow:0 2px 10px rgba(0,0,0,.16);transition:transform .16s ease,box-shadow .16s ease}',
         '#agarmor-badge:hover{transform:translateY(-1px);box-shadow:0 4px 16px rgba(18,183,106,.35)}',
         '#agarmor-badge .ag-dot{width:6px;height:6px;border-radius:50%;background:#12b76a}',
-        /* 背景水印：用原图 logo，整窗居中；放到内容背后（z=-1），应用自己的白底被打透明后就能透出来 */
-        '#agarmor-watermark{position:fixed;left:0;top:0;display:flex;align-items:center;justify-content:center;',
-        'pointer-events:none;z-index:-1;user-select:none;transition:none;overflow:hidden}',
-        '#agarmor-watermark img{width:auto;max-width:100%;max-height:100%;height:auto;',
-        'opacity:.8;image-rendering:-webkit-optimize-contrast}',
-        '#agarmor-watermark span{white-space:nowrap;font-family:system-ui,"Segoe UI","Microsoft YaHei",sans-serif;',
-        'font-weight:900;font-style:italic;color:#3CFF2E;opacity:.7;',
-        'text-shadow:0 0 22px rgba(60,255,46,.75),0 0 60px rgba(60,255,46,.45)}',
-        /* 隐藏应用自带的白底 / 面板底色，让 logo 成为背景 */
-        'html,body{background:transparent!important}',
-        '.agy-home{background:transparent!important}',
-        /* 顺手把应用自带的那个灰色 A 标记收掉，背景只留我们的 logo */
-        'svg.home-greeting-mark{display:none!important}',
+        ${JSON.stringify(wmCss)}
       ].join('')
     } catch (e) {}
   }
   const ensureWatermark = () => {
+    if (!WM) return
     try {
       let w = document.getElementById('agarmor-watermark')
       if (!w) {
@@ -139,6 +154,7 @@ export const badgeJs = (logoSrcUrl = '') => `(() => {
 
   // 把应用自带的整屏底色打透明（只动近乎满屏的元素，卡片和小面板不碰）
   const hideAppBackground = () => {
+    if (!WM) return
     try {
       const vw = innerWidth, vh = innerHeight
       const mine = document.getElementById('agarmor-watermark')
@@ -167,15 +183,17 @@ export const badgeJs = (logoSrcUrl = '') => `(() => {
     hideAppBackground()
 
     // 水印按**窗口**居中（背景居中就是整窗正中，不跟着侧栏/输入框跑）
-    const wm = document.getElementById('agarmor-watermark')
-    const span = wm && wm.firstElementChild
-    if (wm && span) {
-      wm.style.left = '0px'
-      wm.style.top = '0px'
-      wm.style.width = innerWidth + 'px'
-      wm.style.height = innerHeight + 'px'
-      const size = Math.max(56, Math.min(innerWidth * 0.20, innerHeight * 0.36))
-      span.style.fontSize = Math.round(size) + 'px'
+    if (WM) {
+      const wm = document.getElementById('agarmor-watermark')
+      const span = wm && wm.firstElementChild
+      if (wm && span) {
+        wm.style.left = '0px'
+        wm.style.top = '0px'
+        wm.style.width = innerWidth + 'px'
+        wm.style.height = innerHeight + 'px'
+        const size = Math.max(56, Math.min(innerWidth * 0.20, innerHeight * 0.36))
+        span.style.fontSize = Math.round(size) + 'px'
+      }
     }
 
     const br = d.getBoundingClientRect()
@@ -210,13 +228,17 @@ export const badgeJs = (logoSrcUrl = '') => `(() => {
     setInterval(place, 1200)
   }
 })()`
+}
 
 /** 兼容旧调用（CDP 直推用这个，带 logo） */
 export const BADGE_JS = badgeJs(logoSrc())
 
+/** 按配置生成：divert/badge 走同一份 config，水印开关只认 cfg.watermark.enabled */
+export const badgeJsFor = (cfg) => badgeJs(logoSrc(), { watermark: cfg?.watermark?.enabled !== false })
+
 /** 主进程侧：四重时机 + 轮询补插 + 处理已存在的窗口 */
-export function badgeBlock() {
-  const js = JSON.stringify(badgeJs(logoSrc()))
+export function badgeBlock(opts = {}) {
+  const js = JSON.stringify(badgeJs(logoSrc(), opts))
   const re = "/^https:\\/\\/127\\.0\\.0\\.1/"
   return [
     MARK,
@@ -251,7 +273,7 @@ export function badgeBlock() {
 }
 
 /** 幂等注入：已是当前版就 noop；旧版先切尾巴再追加新版 */
-export function injectBadge(asar, mainPath = TARGET_ENTRY) {
+export function injectBadge(asar, mainPath = TARGET_ENTRY, opts = {}) {
   const src = readEntry(asar, mainPath)
   if (!src) return { ok: false, why: 'main-missing' }
   const text = src.toString('utf8')
@@ -262,5 +284,5 @@ export function injectBadge(asar, mainPath = TARGET_ENTRY) {
     const i = base.lastIndexOf(old)
     if (i >= 0) { base = base.slice(0, i).replace(/\s+$/, '') + '\n'; break }
   }
-  return { ok: true, changed: true, path: mainPath, upgraded: base !== text, override: Buffer.from(base + badgeBlock(), 'utf8') }
+  return { ok: true, changed: true, path: mainPath, upgraded: base !== text, override: Buffer.from(base + badgeBlock(opts), 'utf8') }
 }

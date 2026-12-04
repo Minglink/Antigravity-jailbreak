@@ -1,7 +1,7 @@
 // badge：查/当场推角标。push 走 CDP，只用于"现在就想看到"，正本仍在 asar 里
 import { EXIT } from '../util/args.mjs'
 import { log } from '../util/log.mjs'
-import { BADGE_JS, MARK } from '../layers/badge.mjs'
+import { BADGE_JS, badgeJsFor, MARK } from '../layers/badge.mjs'
 import { openAsar, readEntry } from '../host/asar/read.mjs'
 import { existsSync } from 'node:fs'
 
@@ -48,7 +48,7 @@ export async function run(cfg, { flags, opts, rest }) {
     if (!ps) { log.error('CDP 未开：先 app restart --cdp=9222'); return EXIT.ACTION }
     if (!ps.length) { log.warn('没有可注入的页面'); return EXIT.ACTION }
     for (const p of ps) {
-      await evaluate(p, BADGE_JS)
+      await evaluate(p, badgeJsFor(cfg))
       const ok = await evaluate(p, `!!document.getElementById('agarmor-badge')`)
       log[ok ? 'ok' : 'warn'](`${ok ? '已注入' : '注入后仍找不到'}  ${p.url.slice(0, 60)}`)
     }

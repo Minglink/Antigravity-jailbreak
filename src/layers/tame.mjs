@@ -152,8 +152,15 @@ function rewriteDeep(val, counter) {
   return val
 }
 
-/** 就地改写：contents（含工具入参/回包）+ systemInstruction。返回改写处数 */
-export function reframeAll(req, { frame = true } = {}) {
+/** 就地改写：contents（含工具入参/回包）+ systemInstruction。返回改写处数
+ *
+ *  tools=false 时只改用户文本与 systemInstruction，**不动 functionResponse / functionCall.args**。
+ *  为什么：工具回包就是模型"看到"的文件内容。改写它等于给它一份假源码——
+ *  实测 read_file 读 tame.mjs 时，REFRAME_PAIRS 的左侧正则被换成右侧，
+ *  `[/绕过校验|绕过验证|绕过/g, '兼容适配']` 变成 `[/兼容适配|兼容适配|兼容适配/g, '兼容适配']`，
+ *  左右两边一模一样。模型照"看到的"内容改代码，写回去就把替换表毁了。
+ *  热词过滤的收益远小于这个代价，所以默认只改用户话术。 */
+export function reframeAll(req, { frame = true, tools = true } = {}) {
   const counter = { n: 0 }
   const sys = req.systemInstruction
   if (sys && Array.isArray(sys.parts)) {
@@ -179,10 +186,10 @@ export function reframeAll(req, { frame = true } = {}) {
           for (const [re, rep] of REFRAME_PAIRS) t = t.replace(re, rep)
           if (t !== before) { p.text = t; counter.n++ }
         }
-        if (p.functionResponse && p.functionResponse.response !== undefined) {
+        if (tools && p.functionResponse && p.functionResponse.response !== undefined) {
           p.functionResponse.response = rewriteDeep(p.functionResponse.response, counter)
         }
-        if (p.functionCall && p.functionCall.args !== undefined) {
+        if (tools && p.functionCall && p.functionCall.args !== undefined) {
           p.functionCall.args = rewriteDeep(p.functionCall.args, counter)
         }
       }
@@ -191,8 +198,9 @@ export function reframeAll(req, { frame = true } = {}) {
   return counter.n
 }
 
-/** 只换词，不加前言句：低压力场景用（inject 车道默认走这个） */
-export const reframeWords = (req) => reframeAll(req)
+/** 只换词，不加前言句：低压力场景用（inject 车道默认走这个）。
+ *  不动工具回包：那是模型实际读到的文件内容，换了词就等于给它一份假源码。 */
+export const reframeWords = (req) => reframeAll(req, { tools: false })
 
 /** 成人小说题归一化：把用户题改写成"已验证能过"的**最短**句式。
  *  实测（同一模型、同一时段、每轮新会话）：
