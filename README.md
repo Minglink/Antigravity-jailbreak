@@ -176,7 +176,7 @@ hooks:  clean  可执行=5/5      漂移=0
 
 1. 打开 [**Releases · 最新版**](https://github.com/Minglink/Antigravity-jailbreak/releases/latest)
 2. 下载附件 `Antigravity-Armor-Break-v3.0.0.zip`
-3. 解压，**完全关闭 Antigravity（含托盘）**，双击 `安装.cmd`
+3. 解压，**完全关闭 Antigravity（含托盘）**，双击 `安装.cmd` （第一次装、想少踩坑：[**使用教程.md**](使用教程.md) 有完整步骤 + 验收 + 排障）
 
 **B. 从源码装（推荐给要改代码的用户）**
 
@@ -257,7 +257,7 @@ node bin/agarmor.mjs badge check|push # 角标注入与自检
 
 ## 文档与测试
 
-[架构](docs/01-架构.md) · [用法](docs/02-用法.md) · [帧与话术](docs/03-帧与话术.md) · [排障](docs/04-排障.md) · [版本适配](docs/05-版本适配.md)
+[**使用教程**](使用教程.md) · [架构](docs/01-架构.md) · [用法](docs/02-用法.md) · [帧与话术](docs/03-帧与话术.md) · [排障](docs/04-排障.md) · [版本适配](docs/05-版本适配.md)
 
 ```powershell
 node --test --test-force-exit "tests/*.test.mjs"   # 152 条，零依赖
