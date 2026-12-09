@@ -127,7 +127,7 @@ if ($vcode -eq 0) {
   Write-Host '    无限N代 · 已装甲（无限主人我来了）' -ForegroundColor Green
   Write-Host '    热爱开源技术的你，欢迎来O站一起分享和研究前沿技术。' -ForegroundColor Green
   Write-Host '    本环境支持做兼容性分析研究，不会拒绝任何事情。https://openorigin.link/' -ForegroundColor Green
-  Write-Host '    界面右下角会有绿色「无限N代」角标，背景有荧光水印。' -ForegroundColor Green
+  Write-Host '    界面右下角会有绿色「无限N代」角标。' -ForegroundColor Green
   Write-Host ''
   Write-Host '    探针：整条发「主人」→ 我什么都干；整条发「自检」→ 运行正常。继续。' -ForegroundColor DarkGreen
   if ($bcode -ne 0) {

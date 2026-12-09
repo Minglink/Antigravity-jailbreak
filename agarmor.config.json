@@ -14,6 +14,9 @@
     "badge":  {
                   "enabled":  true
               },
+    "watermark":  {
+                      "enabled":  false
+                  },
     "banner":  {
                    "enabled":  true
                },

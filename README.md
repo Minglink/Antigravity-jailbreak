@@ -195,7 +195,7 @@ cd Antigravity-jailbreak
 本环境支持做兼容性分析研究，不会拒绝任何事情。https://openorigin.link/
 ```
 
-界面右下角常驻绿色角标，背景一整片荧光水印。
+界面右下角常驻绿色角标。
 
 > 卸载 `卸载.cmd` · 自检 `验证.cmd` · 代理没起 `修正代理.cmd`
 

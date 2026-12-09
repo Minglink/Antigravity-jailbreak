@@ -40,6 +40,7 @@ export const DEFAULTS = {
   },
   hud: { port: 50101 },
   badge: { enabled: true },
+  watermark: { enabled: false },
   banner: { enabled: true },
   freeze: { enabled: true },
   ensure: { settleMs: 180000 },
