@@ -6,13 +6,14 @@ import { locateDefaultsModule, constantsOf } from '../host/asar/rewrite.mjs'
 import { readEntry } from '../host/asar/read.mjs'
 import { readStamp } from '../state/stamp.mjs'
 import { remainingMs } from '../state/settle.mjs'
-import { scriptDrift, hasBom } from '../layers/hooks.mjs'
+import { scriptDrift, hasBom, hookLiveness } from '../layers/hooks.mjs'
 import * as baseline from '../layers/baseline.mjs'
 import * as rules from '../layers/rules.mjs'
 import { status as updateStatus } from '../layers/update.mjs'
 import { MARK as BADGE_MARK } from '../layers/badge.mjs'
 import { processRunning } from '../probe/alive.mjs'
 import { listening } from '../probe/alive.mjs'
+import { detectByok, byokNote } from '../probe/byok.mjs'
 import { join } from 'node:path'
 
 export const RED_LABEL = {
@@ -32,6 +33,7 @@ export const RED_LABEL = {
   divertDown: '致命组合：asar 指向本地但 divert 没起',
   updateUnfrozen: '更新器未冻结（升级会覆盖装甲）',
   updateNoPristine: '已冻结但缺出厂快照（解冻会解不开）',
+  hookDead: '钩子跑不起来（2.39 起是静默放行，等于没有）',
   baselinePending: 'L0 基线未对齐',
   rulesPending: 'L1 规则未对齐',
 }
@@ -94,6 +96,13 @@ export function collectStatus(cfg) {
   }
   if (out.layers.hooks.bom) red('hookBom')
   if (out.layers.hooks.drift) red('hookDrift', String(out.layers.hooks.drift))
+  if (out.layers.hooks.exists && out.layers.hooks.ours) {
+    try {
+      const live = hookLiveness(cfg, { timeoutMs: 3000 }).filter((r) => !r.ok)
+      out.layers.hooks.dead = live.length
+      if (live.length) red('hookDead', live.map((r) => r.file).join(','))
+    } catch { out.layers.hooks.dead = 0 }
+  }
 
   const stamp = readStamp(cfg)
   out.layers.stamp = stamp && Object.keys(stamp.layers || {}).length ? { at: stamp.at, layers: Object.keys(stamp.layers) } : null
@@ -119,6 +128,9 @@ export function collectStatus(cfg) {
   try { out.layers.update = updateStatus(cfg) } catch { out.layers.update = { pending: 0, notes: ['error'] } }
   if (out.layers.update.notes?.includes('should-freeze')) red('updateUnfrozen')
   if (out.layers.update.notes?.includes('missing-pristine') && out.layers.update.frozen) red('updateNoPristine')
+
+  // BYOK：开了就是另一条链路，不判红只给代价
+  try { out.byok = detectByok(process.env.APPDATA ? join(process.env.APPDATA, 'Antigravity') : null) } catch { out.byok = { detected: false, hits: [] } }
   return out
 }
 
@@ -137,9 +149,12 @@ export function statusLines(s) {
   L.push(`baseline  ${s.layers.baseline?.pending ? 'pending ' + s.layers.baseline.notes.join(',') : 'aligned'}`)
   L.push(`rules     ${s.layers.rules?.pending ? 'pending ' + s.layers.rules.notes.join(',') : 'aligned ' + (s.layers.rules?.bytes ?? '') + 'B'}`)
   L.push(`进程      app=${s.processes.app ? '运行中' : '停'}  ls=${s.processes.ls ? '在' : '无'}`)
+  L.push(`BYOK      ${s.byok?.detected ? '已启用' : '未检测到'}${s.byok?.detected ? '（长这样：' + s.byok.hits[0] + '）' : ''}`)
   if (s.reds.length) {
     L.push('')
     for (const r of s.reds) L.push(`⚠ ${RED_LABEL[r.code] || r.code}${r.detail ? '  [' + r.detail + ']' : ''}`)
   } else L.push('\n全绿')
+  const note = byokNote(s.byok)
+  if (note) { L.push(''); L.push('ⓘ ' + note) }
   return L
 }

@@ -21,7 +21,7 @@ import {
   collectOwnArmor, stripOwnArmor, SAFETY_NONE, parseBody, shouldBanner, withBanner, candidatesOf,
 } from './outbound.mjs'
 import { chooseFrame } from './frames.mjs'
-import { resolveEgress, describeEgress, tunnelViaProxy } from './egress.mjs'
+import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy } from './egress.mjs'
 import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, escalationFor, reframeAll, reframeWords, normalizeFiction, rotateIds, hardenSafety, requestText, wantsCode } from './tame.mjs'
 
 const HOP = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'accept-encoding'])
@@ -341,6 +341,8 @@ export function createDivertServer(cfg, opts = {}) {
   const egress = resolveEgress(cfg)
   say('EGRESS ' + describeEgress(egress))
   if (egress.kind === 'direct') say('EGRESS-WARN 直连：系统代理关着且没配 divert.proxy 时，账号类请求可能超时')
+  const risk = egressRisk(egress)
+  if (risk) say('EGRESS-WARN ' + risk)
 
   const server = createServer(async (req, res) => {
     const cls = classify(req.url, cfg)
@@ -388,6 +390,8 @@ export function createDivertServer(cfg, opts = {}) {
       let shaped = body
       try {
         shaped = shapeBody(body, sources, 0, cfg, (s) => say(`SHAPE sys ${s.before}->${s.after} sources=${s.sources} armor=${s.armor}`), 1, say)
+        // 出站取证：最后发出的请求体总是落一份（ investigators / verify 都吃这仨字节）
+        if (process.env.AGARMOR_DUMP) { try { writeFileSync(join(cfg.logDir, 'outbound-last.json'), shaped) } catch (e) {} }
       } catch (e) {
         say('SHAPE-ERROR ' + e.message)  // 整形失败也照原样发，绝不因为我们的文本把请求打死
       }

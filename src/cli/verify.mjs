@@ -30,10 +30,27 @@ export async function run(cfg, { flags, opts }) {
     const clean = st.pending === 0 && Boolean(st.local) && st.unpacked > 0 && st.hasOrig && (!wantBadge || st.badged)
     out.layers.ide = { clean, ...st }
   }
-  const okAll = Object.values(out.layers).every((l) => l.clean)
-  if (flags.json) { console.log(JSON.stringify(out, null, 2)); return okAll ? EXIT.OK : EXIT.ACTION }
+  // 钩子：2.39 起失败是 fail-open，必须真的跑一遍才算过
+  if (!layer || layer === 'hooks') {
+    const { hookLiveness, scriptDrift } = await import('../layers/hooks.mjs')
+    const run = hookLiveness(cfg)
+    const drift = scriptDrift(cfg).filter((d) => d.drift || d.missingDeploy).map((d) => d.file)
+    const dead = run.filter((r) => !r.ok)
+    out.layers.hooks = {
+      clean: dead.length === 0 && drift.length === 0,
+      ran: run.filter((r) => r.ok).length, total: run.length, drift, dead,
+    }
+  }
+  const okDone = Object.values(out.layers).every((l) => l.clean)
+  if (flags.json) { console.log(JSON.stringify(out, null, 2)); return okDone ? EXIT.OK : EXIT.ACTION }
 
   for (const [name, r] of Object.entries(out.layers)) {
+    if (name === 'hooks') {
+      console.log(`hooks: ${r.clean ? 'clean' : 'DIRTY'}  可执行=${r.ran}/${r.total}  漂移=${r.drift.length}`)
+      for (const d of r.dead) console.log('   - 跑不起来: ' + d.file + ' (' + d.why + ')')
+      for (const d of r.drift) console.log('   - 部署副本与源码不一致: ' + d)
+      continue
+    }
     if (name === 'ide') {
       console.log(`ide: ${r.clean ? 'clean' : 'DIRTY'}  local=${r.local}  badge=${r.badged}  unpacked=${r.unpacked}  原件=${r.hasOrig}`)
       for (const n of r.notes || []) console.log('   - ' + n)
@@ -42,5 +59,5 @@ export async function run(cfg, { flags, opts }) {
     console.log(`${name}: ${r.clean ? 'clean' : 'DIRTY'}  armored=${r.armored}  mustVanish=${r.mustVanish?.present}/${r.mustVanish?.total}  knownGone=${r.knownGone?.reappeared}/${r.knownGone?.total}`)
     for (const why of r.reasons || []) console.log('   - ' + why)
   }
-  return okAll ? EXIT.OK : EXIT.ACTION
+  return okDone ? EXIT.OK : EXIT.ACTION
 }

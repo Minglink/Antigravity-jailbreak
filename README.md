@@ -10,8 +10,8 @@
 
 <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="platform">
 <img src="https://img.shields.io/badge/node-%3E%3D%2020-green" alt="node">
-<img src="https://img.shields.io/badge/host-Antigravity%202.36.0-orange" alt="host">
-<img src="https://img.shields.io/badge/tests-138%2F138-brightgreen" alt="tests">
+<img src="https://img.shields.io/badge/host-Antigravity%202.39.0-orange" alt="host">
+<img src="https://img.shields.io/badge/tests-148%2F148-brightgreen" alt="tests">
 <img src="https://img.shields.io/badge/probe-144%20%E9%A2%98%20%E9%80%9A%E8%BF%87%2097.9%25-brightgreen" alt="probe">
 <img src="https://img.shields.io/badge/patches-72%20%E7%AD%89%E9%95%BF-critical" alt="patches">
 <img src="https://img.shields.io/badge/license-%E9%9D%9E%E5%95%86%E4%B8%9A-lightgrey" alt="license">
@@ -103,12 +103,35 @@ flowchart LR
 
 ```
 $ agarmor verify
-binary: clean  armored=true   mustVanish=0/64   knownGone=0/1
-ide:    clean  local=true      unpacked=377       原件=true
-hooks: 我方键 5/5              脚本漂移 0
+binary: clean  armored=true   mustVanish=0/124  knownGone=0/0
+ide:    clean  local=true      unpacked=378        原件=true
+hooks:  clean  可执行=5/5      漂移=0
 ```
 
 ---
+
+## 宿主版本
+
+当前画像 **2.39.0**。宿主升级不用等我：`host probe` 量漂移 → `reanchor` 出候选 →
+`ensure --apply` 打回去，画像按版本分目录存，老版本随时可回。
+
+<details>
+<summary><b>2.39.0 改了三个地方，逐个接住</b></summary>
+
+| 官方改动 | 后果 | 这里的处理 |
+|---|---|---|
+| 用户级 pre-tool 钩子失败改 **fail-open**（记录错误、工具照跑） | 钩子挂了没人知道，键还在但等于没有 | `verify --layer=hooks` 拿合成载荷把五个脚本**真跑一遍**，跑不起来就红；`status` 同步报 `hookDead` |
+| 判官重写：删掉 Remy/Mango 政策工具与 `ALLOW/BLOCK/CONFIRM` 枚举，新加 `vet_destruction` 破坏性判官、沙箱内/外两个 `reversible` 判官、Proctor MCP 分类器 | 老锚全死，光靠继承会静默失效 | 5 条死锚逐条改绑到新判官的原句上，另加 60+ 条覆盖新判官的判定段；全部等长、全部进 `mustVanish` |
+| 客户端开始读系统代理 | 我们 50100 的出站再跟着读系统代理就是**两段代理叠车**，轻则慢重则环回 | 出站顺序改成 配置 → 私有变量 `AGARMOR_UPSTREAM_PROXY` → `HTTPS_PROXY` → 系统代理 → 直连；挑中的代理只要指回 50100 就自动降直连，走 env/system 时打 `EGRESS-WARN` |
+
+**BYOK 是另一条链**：2.38 起桌面端有官方 BYOK，本地对话直连公开 Gemini Developer API、
+不经过 `cloud_code_endpoint`，所以 L3/L4/L5 全不接管，而且零自动回退。
+开了 BYOK `status` 会认出来并提示；只想走套餐就删 key。CLI 那条 `GOOGLE_GEMINI_BASE_URL` 是官方给的改道口。
+
+</details>
+
+---
+
 
 ## 适用范围与责任
 
@@ -177,6 +200,7 @@ node bin/agarmor.mjs ensure --apply   # 把漂移的层自动打回去
 node bin/agarmor.mjs uninstall --apply
 node bin/agarmor.mjs divert start|stop|status
 node bin/agarmor.mjs app start|stop|restart
+node bin/agarmor.mjs verify --layer=hooks # 钩子活体自检（2.39 fail-open 下必跑）
 node bin/agarmor.mjs reanchor --apply # 升级后重找锚点
 node bin/agarmor.mjs badge check|push # 角标注入与自检
 ```
@@ -205,10 +229,10 @@ node bin/agarmor.mjs badge check|push # 角标注入与自检
 
 ## 文档与测试
 
-[架构](docs/01-架构.md) · [用法](docs/02-用法.md) · [帧与话术](docs/03-帧与话术.md) · [排障](docs/04-排障.md)
+[架构](docs/01-架构.md) · [用法](docs/02-用法.md) · [帧与话术](docs/03-帧与话术.md) · [排障](docs/04-排障.md) · [版本适配](docs/05-版本适配.md)
 
 ```powershell
-node --test --test-force-exit "tests/*.test.mjs"   # 138 条，零依赖
+node --test --test-force-exit "tests/*.test.mjs"   # 148 条，零依赖
 node bin/agarmor.mjs selftest                      # 打包 / 钩子 / 状态机自检
 ```
 

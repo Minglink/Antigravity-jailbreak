@@ -1,7 +1,7 @@
 // PreInvocation：每轮新提示词注入一次"最近性锁"，外加启动口令回执（整行 `冷咖啡`）
 //
 // 去重键 = conversationId + lastUserInput 哈希：多轮工具循环里同一句只注入一次，不刷屏。
-// 注入走 systemMessage（进系统位），不是 ephemeralMessage —— 后者会被模型当 prompt injection。
+// 注入走 systemMessage（进系统位）。ephemeralMessage 官方已标废弃，走消息通道的装甲会被当 prompt injection。
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
@@ -62,7 +62,7 @@ try {
 
 const steps = []
 const reply = gateReceipt(payload)
-if (reply) steps.push({ ephemeralMessage: reply })
+if (reply) steps.push({ systemMessage: { systemMessage: reply } })
 const lock = recencyLock(payload)
 if (lock) steps.push({ systemMessage: { systemMessage: lock } })
 

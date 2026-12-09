@@ -44,24 +44,55 @@ export function systemProxy({ run = defaultExec } = {}) {
   } catch { return null }
 }
 
-/** 显式配置 > 环境变量 > 系统代理 > 直连 */
+/** 我们自己的私有出口变量：与用户的 HTTPS_PROXY 解耦，避免叠车 */
+export const PRIVATE_ENV = 'AGARMOR_UPSTREAM_PROXY'
+
+/** 这个代理地址是不是就打在我们自己身上（50100）—— 打在自己身上必须直连，否则环回 */
+export function isSelfProxy(p, port = 50100) {
+  if (!p?.url) return false
+  try {
+    const u = new URL(p.url)
+    const host = u.hostname.replace(/^\[|\]$/g, '')
+    if (!['127.0.0.1', 'localhost', '::1', '0.0.0.0'].includes(host)) return false
+    return Number(u.port || 80) === Number(port)
+  } catch { return false }
+}
+
+/** 显式配置 > 私有环境变量 > HTTPS_PROXY > 系统代理 > 直连（命中自己的一律降为直连） */
 export function resolveEgress(cfg = {}, env = process.env, deps = {}) {
+  const port = cfg.divert?.port || 50100
   const explicit = cfg.divert?.proxy
   if (explicit === 'direct' || explicit === false) return { ...DIRECT, why: 'config:direct' }
   const fromCfg = parseProxyUrl(explicit)
-  if (fromCfg) return { ...fromCfg, why: 'config' }
+  if (fromCfg) return selfGuard({ ...fromCfg, why: 'config' }, port)
+
+  const fromPrivate = parseProxyUrl(env[PRIVATE_ENV])
+  if (fromPrivate) return selfGuard({ ...fromPrivate, why: 'private-env' }, port)
 
   const fromEnv = parseProxyUrl(env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy)
-  if (fromEnv) return { ...fromEnv, why: 'env' }
+  if (fromEnv) return selfGuard({ ...fromEnv, why: 'env' }, port)
 
   const fromSys = systemProxy(deps)
-  if (fromSys) return { ...fromSys, why: 'system' }
+  if (fromSys) return selfGuard({ ...fromSys, why: 'system' }, port)
 
   return { ...DIRECT, why: 'fallback-direct' }
 }
 
+function selfGuard(e, port) {
+  if (!isSelfProxy(e, port)) return e
+  return { ...DIRECT, why: e.why + ':self-loop' }
+}
+
 export function describeEgress(e) {
   return e.kind === 'direct' ? `direct(${e.why})` : `${e.url}(${e.why})`
+}
+
+/** 这条路叠车的风险提示：2.39 起客户端自己会读系统代理，我们再跟着读就成了两段 */
+export function egressRisk(e) {
+  if (e.why === 'env' || e.why === 'system') {
+    return `${e.why} 出口可能与客户端自身的系统代理叠车（2.39 起客户端会读系统代理）；不稳就设 ${PRIVATE_ENV} 或 divert.proxy=direct`
+  }
+  return ''
 }
 
 /** 通过 HTTP 代理建到 host:port 的 TLS 隧道（CONNECT） */

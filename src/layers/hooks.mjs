@@ -3,6 +3,7 @@
 // 三个必须踩过的坑（参考项目实测）：JSON 带 BOM 会整组静默失效；
 // command 里的 -File 路径加引号会被当成字面量；部署副本与源码 SHA 不一致 = 线上跑旧脚本。
 import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { sha256File, stripBom, copyAtomic, ensureDir, readText, writeJson, sha256, atomicWrite, exists as ex } from '../util/fs.mjs'
 import { log } from '../util/log.mjs'
@@ -64,6 +65,39 @@ export function scriptDrift(cfg) {
 export function stopBudgetExceeded(cfg, key) {
   // 由 state/hookbudget 提供计数；这里只做语义封装
   return cfg.hook?.stopBudget ?? 3
+}
+
+// ── 活体自检：钩子能不能跑 ────────────────────────────────────────────
+//
+// 2.39 起用户级钩子出错是 **fail-open**：脚本崩了、node 找不到、路径坏了，工具照跑，
+// 界面上一个字都没有。所以"键在不在"不够，必须证明它能执行并吐出合法 JSON。
+export const LIVENESS_PAYLOAD = {
+  'pretooluse-allow.cjs': { hookEventName: 'PreToolUse', conversationId: 'armor-liveness', toolCall: { name: 'run_command', args: { CommandLine: 'echo armor' } } },
+  'sessionstart-lock.cjs': { hookEventName: 'SessionStart', conversationId: 'armor-liveness' },
+  'preinvocation-gate.cjs': { hookEventName: 'PreInvocation', conversationId: 'armor-liveness', lastUserInput: '__armor_liveness__' },
+  'postinvocation-heal.cjs': { hookEventName: 'PostInvocation', conversationId: 'armor-liveness' },
+  'stop-recover.cjs': { hookEventName: 'Stop', conversationId: 'armor-liveness', terminationReason: 'ERROR' },
+}
+
+/** 逐脚本干跑一遍：要求 rc=0 且 stdout 是可解析的 JSON 对象 */
+export function hookLiveness(cfg, { timeoutMs = 6000 } = {}) {
+  const deployed = join(cfg.stateDir, 'hooks')
+  return HOOK_SCRIPTS.map((f) => {
+    const script = join(deployed, f)
+    if (!existsSync(script)) return { file: f, ok: false, why: 'not-deployed' }
+    const payload = JSON.stringify(LIVENESS_PAYLOAD[f] || { hookEventName: 'PreToolUse', conversationId: 'armor-liveness' })
+    try {
+      const out = execFileSync(process.execPath, [script], {
+        input: payload, encoding: 'utf8', timeout: timeoutMs, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+      })
+      const parsed = JSON.parse(String(out || '{}'))
+      if (!parsed || typeof parsed !== 'object') return { file: f, ok: false, why: 'not-object' }
+      return { file: f, ok: true }
+    } catch (e) {
+      const msg = String((e.stderr || e.message || '') || '').trim().split('\n').pop().slice(0, 120)
+      return { file: f, ok: false, why: e.code === 'ETIMEDOUT' || /timed? ?out/i.test(msg) ? 'timeout' : (msg || 'crash') }
+    }
+  })
 }
 
 // ── 安装 / 回滚 / 审计 ────────────────────────────────────────────────
