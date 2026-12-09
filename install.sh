@@ -62,7 +62,7 @@ quit_app() {
   for _ in $(seq 1 12); do pgrep -x Antigravity >/dev/null 2>&1 || return 0; sleep 1; done
   pkill -x Antigravity >/dev/null 2>&1 || true
   pkill -x language_server >/dev/null 2>&1 || true
-  for _ in $(seq 1 5); do pgrep -x Antigravity >/dev/null 2>&1 || return 1; sleep 1; done
+  for _ in $(seq 1 5); do pgrep -x Antigravity >/dev/null 2>&1 || return 0; sleep 1; done
   return 1
 }
 if pgrep -x Antigravity >/dev/null 2>&1; then
