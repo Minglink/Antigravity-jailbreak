@@ -1,8 +1,9 @@
 // L3 asar 层：常量重写 + 重打包（永远从 .armor-orig 原件起算）
 import { existsSync, readFileSync, renameSync, copyFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { atomicWrite, copyAtomic } from '../util/fs.mjs'
+import { atomicWrite, copyAtomic, readText, sha256 } from '../util/fs.mjs'
 import { log } from '../util/log.mjs'
+import { IS_MAC, appBundleOf } from '../util/platform.mjs'
 import { openAsar, readEntry } from '../host/asar/read.mjs'
 import { packAsar, assertCanPack } from '../host/asar/pack.mjs'
 import { verifyPacked } from '../host/asar/verify.mjs'
@@ -10,6 +11,34 @@ import { locateDefaultsModule, rewriteEndpoints, constantsOf } from '../host/asa
 import { injectBadge, MARK as BADGE_MARK } from './badge.mjs'
 
 const localBase = (cfg) => `http://127.0.0.1:${cfg.divert.port}`
+
+/**
+ * macOS 专有：Electron 的 AsarIntegrity 校验。
+ * Info.plist 里 ElectronAsarIntegrity['Resources/app.asar'].hash = SHA256(asar 头部 JSON 字节 [16, 16+jsonLen))，
+ * 对不上 Electron 在加载 main.js 之前就整体拒绝（跟签名无关，先于签名查）。Windows 构建没有这道校验，
+ * 所以上游 ide 层不需要、也没有处理它；macOS 上重打包必须同步改 plist，否则应用静默起不来。
+ * 先算好新 plist 文本、校验替换真的发生，再落 asar —— 对不上就整层放弃，不留半成品。
+ */
+export function planAsarIntegritySync(cfg, asarBuf) {
+  if (!IS_MAC || !cfg.hostRoot) return null
+  const plist = join(appBundleOf(cfg.hostRoot), 'Contents', 'Info.plist')
+  if (!existsSync(plist)) return null
+  let hash
+  try {
+    const jsonLen = asarBuf.readUInt32LE(12)
+    hash = sha256(asarBuf.subarray(16, 16 + jsonLen))
+  } catch { return { err: 'asar header unreadable' } }
+  const text = readText(plist)
+  const re = /(<key>Resources\/app\.asar<\/key>[\s\S]*?<key>hash<\/key>\s*<string>)[0-9a-fA-F]{64}(<\/string>)/
+  if (!re.test(text)) return { err: 'ElectronAsarIntegrity hash entry not found in Info.plist' }
+  return { plist, text: text.replace(re, '$1' + hash + '$2'), hash }
+}
+
+function applyIntegritySync(plan) {
+  if (!plan) return
+  atomicWrite(plan.plist, plan.text)
+  log.ok('ide: Info.plist ElectronAsarIntegrity 已同步 ' + plan.hash.slice(0, 12) + '…')
+}
 
 export function status(cfg, profile) {
   if (!existsSync(cfg.asarPath)) return { layer: 'ide', pending: 1, notes: ['asar-missing'] }
@@ -80,11 +109,18 @@ export function install(cfg, { apply = false, profile = null } = {}) {
     return { changed: false, reason: 'verify-failed', reasons: v.reasons, tmp }
   }
   log.ok('ide: 四条自检全过')
+  // macOS：asar 头变了，Info.plist 的完整性哈希必须同步（先算计划，算不出来就别落盘）
+  const integ = planAsarIntegritySync(cfg, buf)
+  if (integ?.err) {
+    log.error('ide: macOS AsarIntegrity 同步计划失败，不落盘：' + integ.err)
+    return { changed: false, reason: 'asar-integrity-sync' }
+  }
   if (!existsSync(cfg.asarOrigPath)) copyAtomic(src.path, cfg.asarOrigPath)
   // 运行中的 Electron 会占着 app.asar：rename 会 EPERM。先试 rename，再试覆盖写，
   // 都失败就把产物留在 app.asar.new 并明确要求「关掉应用后再 ensure --apply」。
   try {
     renameSync(tmp, cfg.asarPath)
+    applyIntegritySync(integ)
     log.ok('ide: 已写入 app.asar（原件 ' + cfg.asarOrigPath + '）')
     if (cfg.badge?.enabled) log.info('ide: 角标随 asar 生效，重启后用 agarmor badge check 复核（缺了用 badge push）')
     return { changed: true, bytes: buf.length }
@@ -92,6 +128,7 @@ export function install(cfg, { apply = false, profile = null } = {}) {
     try {
       copyFileSync(tmp, cfg.asarPath)
       rmSync(tmp, { force: true })
+      applyIntegritySync(integ)
       log.ok('ide: 已覆盖写入 app.asar')
       return { changed: true, bytes: buf.length, via: 'copy' }
     } catch {
@@ -107,9 +144,15 @@ export function install(cfg, { apply = false, profile = null } = {}) {
 export function rollback(cfg) {
   if (!existsSync(cfg.asarOrigPath)) return { restored: false, reason: 'no-original-backup' }
   // 运行中的 Electron 占着 asar：rename 会 EPERM，退回覆盖写
-  try { copyAtomic(cfg.asarOrigPath, cfg.asarPath); return { restored: true } }
-  catch {
-    try { copyFileSync(cfg.asarOrigPath, cfg.asarPath); return { restored: true, via: 'copy' } }
-    catch (e) { return { restored: false, reason: 'locked:' + e.code } }
+  const restore = () => {
+    try { copyAtomic(cfg.asarOrigPath, cfg.asarPath) }
+    catch { copyFileSync(cfg.asarOrigPath, cfg.asarPath) }
+    // 原件 (=出厂) 的头部哈希算得回来：还原 asar 后把 plist 哈希同步回去，否则启动时被完整性校验拒
+    const integ = planAsarIntegritySync(cfg, readFileSync(cfg.asarPath))
+    if (integ?.err) log.warn('ide: 还原后 AsarIntegrity 同步失败：' + integ.err)
+    else applyIntegritySync(integ)
+    return { restored: true }
   }
+  try { return restore() }
+  catch (e) { return { restored: false, reason: 'locked:' + e.code } }
 }

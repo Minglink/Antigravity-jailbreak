@@ -1,6 +1,6 @@
 // doctor：环境门。写 exe/asar 前必须过。
 import { existsSync, writeFileSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, dirname, basename } from 'node:path'
 import { EXIT } from '../util/args.mjs'
 import { processRunning, listening } from '../probe/alive.mjs'
 import { hookTargets, readHooks } from '../layers/hooks.mjs'
@@ -18,7 +18,7 @@ function danglingHooks(cfg) {
         for (const item of [].concat(arr)) {
           for (const h of [].concat(item.hooks || item)) {
             if (!h || !h.command) continue
-            const m = String(h.command).match(/^node\s+(.+)$/i)
+            const m = String(h.command).match(/^(?:\S*\/)?node\s+(.+)$/i)
             if (!m) continue
             const fp = m[1].trim().replace(/^"|"$/g, '')
             if (!existsSync(fp)) bad.push(fp)
@@ -36,13 +36,13 @@ export async function run(cfg, { flags }) {
 
   push('node>=20', Number(process.versions.node.split('.')[0]) >= 20, process.versions.node)
   push('宿主目录', Boolean(cfg.hostRoot), cfg.hostRoot || '未找到')
-  push('language_server.exe', existsSync(cfg.binaryPath || ''), cfg.binaryPath || '')
+  push(basename(cfg.binaryPath || '') || 'language_server', existsSync(cfg.binaryPath || ''), cfg.binaryPath || '')
   push('app.asar', existsSync(cfg.asarPath || ''), cfg.asarPath || '')
 
   // 可写性：在 asar 同目录试写临时文件（比只看进程名可靠）
   let writable = false
   try {
-    const probe = join(cfg.hostRoot || '', 'resources', '.agarmor-write-test')
+    const probe = join(cfg.asarPath ? dirname(cfg.asarPath) : join(cfg.hostRoot || '', 'resources'), '.agarmor-write-test')
     writeFileSync(probe, 'x')
     rmSync(probe, { force: true })
     writable = true

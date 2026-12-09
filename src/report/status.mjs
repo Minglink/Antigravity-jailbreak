@@ -15,6 +15,8 @@ import { processRunning } from '../probe/alive.mjs'
 import { listening } from '../probe/alive.mjs'
 import { detectByok, byokNote } from '../probe/byok.mjs'
 import { join } from 'node:path'
+import { homedir } from 'node:os'
+import { IS_MAC } from '../util/platform.mjs'
 
 export const RED_LABEL = {
   'host-not-found': '找不到 Antigravity 安装目录',
@@ -130,7 +132,12 @@ export function collectStatus(cfg) {
   if (out.layers.update.notes?.includes('missing-pristine') && out.layers.update.frozen) red('updateNoPristine')
 
   // BYOK：开了就是另一条链路，不判红只给代价
-  try { out.byok = detectByok(process.env.APPDATA ? join(process.env.APPDATA, 'Antigravity') : null) } catch { out.byok = { detected: false, hits: [] } }
+  try {
+    const userData = IS_MAC
+      ? join(homedir(), 'Library', 'Application Support', 'Antigravity')
+      : (process.env.APPDATA ? join(process.env.APPDATA, 'Antigravity') : null)
+    out.byok = detectByok(userData)
+  } catch { out.byok = { detected: false, hits: [] } }
   return out
 }
 

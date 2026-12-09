@@ -8,6 +8,7 @@
 import { execFileSync } from 'node:child_process'
 import { connect as netConnect } from 'node:net'
 import { connect as tlsConnect } from 'node:tls'
+import { IS_MAC } from '../util/platform.mjs'
 
 export const DIRECT = { kind: 'direct', url: '' }
 
@@ -26,10 +27,26 @@ export function parseProxyUrl(raw) {
 
 const defaultExec = (args) => execFileSync('reg', args, { encoding: 'utf8', windowsHide: true, timeout: 3000 })
 
-/** 读 Windows「系统代理」：ProxyEnable=0x1 且 ProxyServer 是 http/https 才认 */
-export function systemProxy({ run = defaultExec } = {}) {
+/** 读「系统代理」：Windows 走注册表 Internet Settings，macOS 走 scutil --proxy。给了 run 注入就按老路解析（单测用）。 */
+export function systemProxy({ run } = {}) {
+  if (!run && IS_MAC) {
+    try {
+      const out = execFileSync('scutil', ['--proxy'], { encoding: 'utf8', timeout: 3000 })
+      const get = (name) => {
+        const m = String(out).match(new RegExp('^\\s*' + name + '\\s*:\\s*(.+)$', 'm'))
+        return m ? m[1].trim() : ''
+      }
+      const enabled = get('HTTPSEnable') === '1' || get('HTTPEnable') === '1'
+      if (!enabled) return null
+      const host = get('HTTPSProxy') || get('HTTPProxy')
+      const port = get('HTTPSProxy') ? get('HTTPSPort') : get('HTTPPort')
+      if (!host || !port) return null
+      return parseProxyUrl(`http://${host}:${port}`)
+    } catch { return null }
+  }
+  const exec = run || defaultExec
   try {
-    const out = run(['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'])
+    const out = exec(['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'])
     const get = (name) => {
       const m = String(out).match(new RegExp(name + '\\s+REG_\\w+\\s+(.+)'))
       return m ? m[1].trim() : ''

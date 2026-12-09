@@ -1,23 +1,31 @@
 // 路径与配置：项目根、state 目录、宿主探测
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readJson } from '../util/fs.mjs'
 import { findHostRoot } from './hostfind.mjs'
+import { IS_MAC, HOME } from './platform.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 export const ROOT = resolve(HERE, '..', '..')
 
 export const DEFAULTS = {
-  host: {
-    roots: [join(process.env.LOCALAPPDATA || '', 'Programs', 'antigravity')],
-    binary: 'resources/bin/language_server.exe',
-    asar: 'resources/app.asar',
-  },
-  geminiHome: join(process.env.USERPROFILE || '', '.gemini'),
+  host: IS_MAC
+    ? {
+        roots: ['/Applications/Antigravity.app/Contents', join(HOME, 'Applications', 'Antigravity.app', 'Contents')],
+        binary: 'Resources/bin/language_server',
+        asar: 'Resources/app.asar',
+      }
+    : {
+        roots: [join(process.env.LOCALAPPDATA || '', 'Programs', 'antigravity')],
+        binary: 'resources/bin/language_server.exe',
+        asar: 'resources/app.asar',
+      },
+  geminiHome: join(homedir(), '.gemini'),
   // ~/.agents 也是全局钩子根；单测要能把它指到临时目录，否则测试会污染真实目录、
   // 且写完就把临时路径留在真实 hooks.json 里（临时目录一删，钩子全悬空）。
-  agentsRoot: join(process.env.USERPROFILE || '', '.agents'),
+  agentsRoot: join(homedir(), '.agents'),
   divert: {
     port: 50100,
     upstream: 'https://daily-cloudcode-pa.googleapis.com',
@@ -85,8 +93,9 @@ export function loadConfig() {
 export function detectHost(explicit = null) {
   // 显式指定优先；其余交给四级探测（进程 → 常见路径 → 注册表），写死路径只是兜底
   if (explicit) return existsSync(explicit) ? explicit : null
+  const marker = IS_MAC ? join('MacOS', 'Antigravity') : 'Antigravity.exe'
   for (const r of DEFAULTS.host.roots) {
-    if (r && existsSync(join(r, 'Antigravity.exe'))) return r
+    if (r && existsSync(join(r, marker))) return r
   }
   return null
 }
@@ -107,10 +116,14 @@ export function asarVersion(asarPath) {
   } catch { return null }
 }
 
-export const hostVersion = (hostRoot) =>
-  hostRoot && existsSync(join(hostRoot, 'resources', 'app.asar'))
-    ? asarVersion(join(hostRoot, 'resources', 'app.asar'))
-    : null
+export const hostVersion = (hostRoot) => {
+  if (!hostRoot) return null
+  for (const rel of ['Resources/app.asar', 'resources/app.asar']) {
+    const p = join(hostRoot, rel)
+    if (existsSync(p)) return asarVersion(p)
+  }
+  return null
+}
 
 export function listProfiles(cfg) {
   if (!existsSync(cfg.profileDir)) return []

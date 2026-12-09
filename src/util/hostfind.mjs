@@ -9,13 +9,30 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { IS_MAC, IS_WIN, HOME } from './platform.mjs'
 
 const looksLikeRoot = (dir) => {
   if (!dir || !existsSync(dir)) return false
-  return existsSync(join(dir, 'resources', 'app.asar')) || existsSync(join(dir, 'resources', 'app-update.yml'))
+  return existsSync(join(dir, 'resources', 'app.asar')) || existsSync(join(dir, 'Resources', 'app.asar'))
+    || existsSync(join(dir, 'resources', 'app-update.yml')) || existsSync(join(dir, 'Resources', 'app-update.yml'))
 }
 
 function fromRunningProcess() {
+  if (IS_MAC) {
+    try {
+      const pid = execFileSync('pgrep', ['-x', 'Antigravity'], { encoding: 'utf8', timeout: 15000 }).trim().split(/\s+/)[0]
+      if (!pid) return null
+      const exe = execFileSync('ps', ['-o', 'comm=', '-p', pid], { encoding: 'utf8', timeout: 15000 }).trim()
+      if (!exe) return null
+      let dir = join(exe, '..')
+      for (let i = 0; i < 4; i++) {
+        if (looksLikeRoot(dir)) return dir
+        dir = join(dir, '..')
+      }
+      return null
+    } catch { return null }
+  }
+  if (!IS_WIN) return null
   try {
     const ps = [
       "$ErrorActionPreference='SilentlyContinue'",
@@ -33,6 +50,12 @@ function fromRunningProcess() {
 }
 
 function fromCommonPaths() {
+  if (IS_MAC) {
+    for (const r of ['/Applications/Antigravity.app/Contents', join(HOME, 'Applications', 'Antigravity.app', 'Contents')]) {
+      if (looksLikeRoot(r)) return r
+    }
+    return null
+  }
   const bases = [process.env.LOCALAPPDATA, process.env.PROGRAMFILES, process.env['ProgramFiles(x86)']].filter(Boolean)
   const rels = ['Programs\\antigravity', 'Programs\\Antigravity', 'Antigravity', 'Google\\Antigravity']
   for (const b of bases) for (const r of rels) if (looksLikeRoot(join(b, r))) return join(b, r)
@@ -40,6 +63,7 @@ function fromCommonPaths() {
 }
 
 function fromRegistry() {
+  if (!IS_WIN) return null
   const roots = [
     'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',
     'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',
@@ -93,6 +117,13 @@ export function looksLikeHost(dir) {
 }
 
 export function listUsableRoots() {
+  if (IS_MAC) {
+    const out = []
+    for (const b of ['/Applications', join(HOME, 'Applications')]) {
+      try { for (const n of readdirSync(b)) if (/antigravity\.app$/i.test(n)) out.push(join(b, n, 'Contents')) } catch {}
+    }
+    return out.filter(looksLikeRoot)
+  }
   const out = []
   for (const b of [process.env.LOCALAPPDATA, process.env.PROGRAMFILES].filter(Boolean)) {
     try { for (const n of readdirSync(b)) if (/antigravity/i.test(n)) out.push(join(b, n)) } catch {}

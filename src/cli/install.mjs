@@ -9,6 +9,7 @@ import * as hooks from '../layers/hooks.mjs'
 import * as ide from '../layers/ide.mjs'
 import * as binary from '../layers/binary.mjs'
 import * as update from '../layers/update.mjs'
+import { signAppBundle } from '../util/platform.mjs'
 
 export const LAYERS = { baseline, rules, hooks, ide, binary, update }
 
@@ -25,6 +26,7 @@ export function run(cfg, { flags, opts }) {
   const prof = loadProfile(cfg)
   let pending = 0
   let worst = EXIT.OK
+  let bundleChanged = false
   const rows = []
 
   for (const name of layers) {
@@ -57,6 +59,14 @@ export function run(cfg, { flags, opts }) {
       rows[rows.length - 1].blocked = r.reason
       if (!['planned'].includes(r.reason)) worst = Math.max(worst, EXIT.ACTION)
     }
+    // ide / binary / update 三层写的是 .app bundle 里的文件；macOS 上改完必须重签
+    if (flags.apply && ['ide', 'binary', 'update'].includes(name) && (r?.changed || r?.ok)) bundleChanged = true
+  }
+
+  if (flags.apply && bundleChanged) {
+    const s = signAppBundle(cfg)
+    if (s.ok) log.ok('sign: 已 ad-hoc 重签 ' + s.bundle)
+    else if (!s.skipped) log.error('sign: 重签失败（应用将无法启动）：' + s.err)
   }
 
   if (flags.json) { console.log(JSON.stringify({ applied: Boolean(flags.apply), pending, rows }, null, 2)); return pending && !flags.apply ? EXIT.ACTION : worst }

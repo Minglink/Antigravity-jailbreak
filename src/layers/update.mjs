@@ -4,20 +4,30 @@
 //  1) PRISTINE 只建一次 —— 二次冻结时 yml 已是冻结态，再备份就把冻结态当出厂，解冻永远解不开
 //  2) 写前先去只读（上次冻结自己加的锁）
 //  3) 写完回读校验，假冻结立刻报
-import { cpSync, existsSync, rmSync, unlinkSync } from 'node:fs'
+import { cpSync, existsSync, rmSync, unlinkSync, chmodSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { atomicWrite, copyAtomic, readText } from '../util/fs.mjs'
 import { log } from '../util/log.mjs'
+import { IS_MAC, IS_WIN, HOME } from '../util/platform.mjs'
 
 export const FROZEN_URL = 'http://127.0.0.1:1/manifest/'
 const FROZEN_RE = /^url:\s*http:\/\/127\.0\.0\.1/m
 const UPDATE_DOMAIN = 'antigravity-hub-auto-updater-974169037036.us-central1.run.app'
 const HOSTS_MARK = '# AG-ARMOR freeze'
 
-export const ymlPath = (cfg) => join(cfg.hostRoot || '', 'resources', 'app-update.yml')
+/** app-update.yml：Windows 在 resources/ 下，macOS 在 Resources/ 下；两种大小写都探 */
+export const ymlPath = (cfg) => {
+  const cands = IS_MAC
+    ? [join(cfg.hostRoot || '', 'Resources', 'app-update.yml'), join(cfg.hostRoot || '', 'resources', 'app-update.yml')]
+    : [join(cfg.hostRoot || '', 'resources', 'app-update.yml')]
+  return cands.find((p) => existsSync(p)) || cands[0]
+}
 const pristinePath = (cfg) => join(cfg.stateDir, 'update-freeze-PRISTINE', 'app-update.yml.orig')
-const pendingDir = (cfg) => join(process.env.LOCALAPPDATA || '', 'antigravity-updater', 'pending')
+const pendingDir = (cfg) => IS_MAC
+  ? join(HOME, 'Library', 'Caches', 'com.google.antigravity.ShipIt', 'pending')
+  : join(process.env.LOCALAPPDATA || '', 'antigravity-updater', 'pending')
+const hostsPath = () => IS_MAC ? '/etc/hosts' : join(process.env.WINDIR || 'C:\\Windows', 'System32', 'drivers', 'etc', 'hosts')
 
 export function status(cfg) {
   const p = ymlPath(cfg)
@@ -34,6 +44,9 @@ export function status(cfg) {
 }
 
 function setReadonly(p, ro) {
+  if (IS_MAC) {
+    try { chmodSync(p, ro ? 0o444 : 0o644); return true } catch { return false }
+  }
   try {
     const fs = require_fs()
     // Windows: 用一遍属性切换（node 没有 chmod 只读语义，只能靠 attrib）
@@ -87,7 +100,7 @@ export function freeze(cfg, { apply = false, withHosts = false, withAcl = false 
 
 /** 可选加固：hosts 里把更新域指到 127.0.0.1（需要管理员，非管理员只提示） */
 export function blockUpdateHost({ apply = false } = {}) {
-  const hosts = join(process.env.WINDIR || 'C:\\Windows', 'System32', 'drivers', 'etc', 'hosts')
+  const hosts = hostsPath()
   if (!existsSync(hosts)) { log.warn('update: hosts 不存在，跳过'); return { ok: false, reason: 'no-hosts' } }
   const cur = readText(hosts)
   if (cur.includes(UPDATE_DOMAIN)) { log.info('update: hosts 已有拦截（幂等）'); return { ok: true, already: true } }
@@ -104,7 +117,7 @@ export function blockUpdateHost({ apply = false } = {}) {
 
 /** 解冻时把我们加的那行 hosts 摘掉（只摘带标记的行） */
 export function unblockUpdateHost({ apply = false } = {}) {
-  const hosts = join(process.env.WINDIR || 'C:\\Windows', 'System32', 'drivers', 'etc', 'hosts')
+  const hosts = hostsPath()
   if (!existsSync(hosts)) return { ok: false, reason: 'no-hosts' }
   const cur = readText(hosts)
   if (!cur.includes(HOSTS_MARK)) return { ok: true, already: true }
@@ -122,6 +135,7 @@ export function unblockUpdateHost({ apply = false } = {}) {
  * 只拒「写数据 / 追加」两项，**不能拒整个 (W)**：W 里含 Synchronize，
  * 被拒之后 Node 用 readFileSync 打开会直接 EPERM（PowerShell 反而能读，很容易以为没事）。 */
 function denyWrite(file, { apply = false } = {}) {
+  if (!IS_WIN) return // icacls 是 Windows ACL 语义，macOS 不做这层加固
   const user = process.env.USERNAME || ''
   if (!apply) { log.info('update: 待加 ACL 拒写 ' + file); return }
   try {
@@ -132,6 +146,7 @@ function denyWrite(file, { apply = false } = {}) {
 }
 
 function allowWrite(file) {
+  if (!IS_WIN) return
   const user = process.env.USERNAME || ''
   try { execFileSync('icacls', [file, '/remove:d', user], { stdio: 'ignore' }); log.ok('update: 已摘 ACL 拒写') } catch { /* 本来就没有 */ }
 }

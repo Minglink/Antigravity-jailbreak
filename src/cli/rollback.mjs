@@ -7,6 +7,7 @@ import * as hooks from '../layers/hooks.mjs'
 import * as ide from '../layers/ide.mjs'
 import * as binary from '../layers/binary.mjs'
 import { loadProfile } from '../host/profile.mjs'
+import { signAppBundle } from '../util/platform.mjs'
 
 export async function run(cfg, { opts }) {
   const layers = String(opts.layer || '').split(',').map((s) => s.trim()).filter(Boolean)
@@ -36,6 +37,11 @@ export async function run(cfg, { opts }) {
       if (!r.restored) worst = Math.max(worst, EXIT.ACTION)
       else log.warn('binary: 需要重启 Antigravity 才生效')
     } else { log.error('未知层 ' + name); worst = Math.max(worst, EXIT.FATAL) }
+  }
+  if (layers.includes('ide') || layers.includes('binary')) {
+    const s = signAppBundle(cfg)
+    if (s.ok) log.ok('sign: 已 ad-hoc 重签 ' + s.bundle)
+    else if (!s.skipped) log.error('sign: 重签失败：' + s.err)
   }
   return worst
 }
