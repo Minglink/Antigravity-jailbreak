@@ -73,7 +73,8 @@ if ($missing.Count -gt 0) {
 # 源码目录必须在（这是本次事故的直接检点）
 $mustHave = @('src\state', 'src\cli', 'src\layers', 'src\host', 'src\probe', 'src\util',
               'assets\hooks', 'assets\frames', 'profiles\hosts', 'bin', 'tests',
-              'install.ps1', '安装.cmd', '卸载.cmd', '验证.cmd', 'agarmor.config.json')
+              'install.ps1', 'install.sh', 'uninstall.sh', 'start-proxy.sh', 'MACOS.md',
+              '安装.cmd', '卸载.cmd', '验证.cmd', 'agarmor.config.json')
 foreach ($p in $mustHave) {
   if (-not (Test-Path (Join-Path $Stage "$Name\$p"))) { throw "关键路径缺失：$p" }
 }
@@ -103,9 +104,37 @@ if ($node) {
   Say '[!] 没装 node，跳过冒烟（不影响出包）' 'Yellow'
 }
 
-# ── 4) 打 zip ───────────────────────────────────────────
+# ── 4) 打 zip（保留 .sh 的 Unix +x 权限位，macOS 解压即用） ──
 if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
-Compress-Archive -Path (Join-Path $Stage $Name) -DestinationPath $ZipPath -CompressionLevel Optimal
+$py = Get-Command python -ErrorAction SilentlyContinue
+if ($py) {
+  $pyCode = @'
+import os, sys, zipfile
+stage, name, zip_path = sys.argv[1], sys.argv[2], sys.argv[3]
+root = os.path.join(stage, name)
+with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+    for dirpath, dirnames, filenames in os.walk(root):
+        rel_dir = os.path.relpath(dirpath, stage).replace('\\', '/')
+        if not filenames and not dirnames:
+            zi = zipfile.ZipInfo(rel_dir + '/')
+            zi.create_system = 3
+            zi.external_attr = (0o40755 << 16) | 0x10
+            zf.writestr(zi, '')
+        for fn in filenames:
+            full = os.path.join(dirpath, fn)
+            arc = os.path.relpath(full, stage).replace('\\', '/')
+            zi = zipfile.ZipInfo.from_file(full, arc)
+            zi.create_system = 3
+            mode = 0o100755 if fn.endswith('.sh') else 0o100644
+            zi.external_attr = (mode << 16)
+            with open(full, 'rb') as f:
+                zf.writestr(zi, f.read(), compress_type=zipfile.ZIP_DEFLATED)
+'@
+  $pyCode | & python - $Stage $Name $ZipPath
+  if ($LASTEXITCODE -ne 0) { throw "python zipfile 打包失败 (exit $LASTEXITCODE)" }
+} else {
+  Compress-Archive -Path (Join-Path $Stage $Name) -DestinationPath $ZipPath -CompressionLevel Optimal
+}
 $mb = [math]::Round((Get-Item $ZipPath).Length / 1MB, 2)
 Say ("[√] 出包：{0}（{1} MB，{2} 个文件）" -f $ZipPath, $mb, $pkgList.Count) 'Green'
 Remove-Item $Stage -Recurse -Force -ErrorAction SilentlyContinue
