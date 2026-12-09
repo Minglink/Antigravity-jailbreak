@@ -20,6 +20,8 @@ if (-not $Version) {
   $pkg = Get-Content (Join-Path $KitRoot 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
   $Version = $pkg.version
 }
+# GitHub 的 Release 附件名不支持中文（实测：中文名被丢弃→ default.zip），
+# 所以本地包用中文名，上传到 GitHub 时统一改成 Antigravity-Armor-Break-v<版本>.zip。
 $Name   = '无限N代反重力破甲'
 $Stage  = Join-Path $env:TEMP ('agarmor-dist-' + [guid]::NewGuid().ToString('N').Substring(0,8))
 $ZipName = "$Name-v$Version.zip"
