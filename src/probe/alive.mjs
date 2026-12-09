@@ -1,7 +1,14 @@
 // 探活：落盘 exe/asar 之后必须能证明宿主还活着、且 LS 连的是 divert
 import { execFileSync } from 'node:child_process'
+import { IS_MAC, shortName } from '../util/platform.mjs'
 
 export function processRunning(name) {
+  if (IS_MAC) {
+    try {
+      const out = execFileSync('pgrep', ['-x', shortName(name)], { encoding: 'utf8', timeout: 10000 }).trim()
+      return { running: Boolean(out), raw: out.split(/\s+/)[0] || '' }
+    } catch (e) { return { running: false, error: e.message } }
+  }
   try {
     const out = execFileSync('tasklist', ['/FI', `IMAGENAME eq ${name}`, '/NH'], { encoding: 'utf8' })
     return { running: /\.exe|image name/i.test(out) && !/no tasks/i.test(out), raw: out.split(/\r?\n/)[0] || '' }
@@ -9,6 +16,13 @@ export function processRunning(name) {
 }
 
 export function listening(port) {
+  if (IS_MAC) {
+    try {
+      const out = execFileSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], { encoding: 'utf8', timeout: 10000 }).trim()
+      const pid = out.split(/\s+/).filter(Boolean)[0] || null
+      return { listening: Boolean(pid), line: pid ? `pid ${pid}` : null }
+    } catch (e) { return { listening: false, error: e.message } }
+  }
   try {
     const out = execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8' })
     const hit = out.split(/\r?\n/).find((l) => l.includes(':' + port) && /LISTENING/i.test(l))

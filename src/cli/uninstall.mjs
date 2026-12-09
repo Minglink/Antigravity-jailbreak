@@ -10,6 +10,7 @@ import * as hooks from '../layers/hooks.mjs'
 import * as ide from '../layers/ide.mjs'
 import * as binary from '../layers/binary.mjs'
 import { stopDivert } from './divert.mjs'
+import { signAppBundle } from '../util/platform.mjs'
 
 export async function run(cfg, { flags }) {
   const prof = await loadProfile(cfg)
@@ -39,6 +40,11 @@ export async function run(cfg, { flags }) {
 
   await stopDivert(cfg)
   log.ok('divert: 已停')
+
+  // macOS：还原了 bundle 里的文件 ≠ 签名恢复，必须重新 ad-hoc 签名应用才能再次启动
+  const s = signAppBundle(cfg)
+  if (s.ok) log.ok('sign: 已 ad-hoc 重签 ' + s.bundle)
+  else if (!s.skipped) log.error('sign: 重签失败：' + s.err)
 
   clearStamp(cfg)
   log.ok('戳已清')

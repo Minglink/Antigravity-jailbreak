@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { status as ideStatus, rollback as ideRollback } from '../layers/ide.mjs'
 import { listening } from '../probe/alive.mjs'
+import { IS_MAC, appBundleOf } from '../util/platform.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const BIN = join(HERE, '..', '..', 'bin', 'agarmor.mjs')
@@ -40,7 +41,8 @@ async function ensureDivertAlive(cfg) {
 
 export async function run(cfg, { flags, opts, rest }) {
   const sub = rest[0] || 'status'
-  const exe = join(cfg.hostRoot || '', 'Antigravity.exe')
+  // macOS 传 .app bundle（open -a 用），Windows 传 exe
+  const exe = IS_MAC ? appBundleOf(cfg.hostRoot || '') : join(cfg.hostRoot || '', 'Antigravity.exe')
 
   if (sub === 'status') {
     log.raw('app ' + (isRunning() ? '运行中' : '未运行'))

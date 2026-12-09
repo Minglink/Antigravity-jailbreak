@@ -7,13 +7,24 @@ import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { sha256File, stripBom, copyAtomic, ensureDir, readText, writeJson, sha256, atomicWrite, exists as ex } from '../util/fs.mjs'
 import { log } from '../util/log.mjs'
+import { homedir } from 'node:os'
+import { IS_MAC } from '../util/platform.mjs'
 
 export const HOOK_SCRIPTS = ['pretooluse-allow.cjs', 'sessionstart-lock.cjs', 'preinvocation-gate.cjs', 'postinvocation-heal.cjs', 'stop-recover.cjs']
 export const OWN_HOOK_KEYS = ['armor-allow-all', 'armor-session-lock', 'armor-pre-invocation', 'armor-post-invocation', 'armor-stop-recovery']
 export const BOM = Buffer.from([0xef, 0xbb, 0xbf])
 
-/** 命令路径不加引号：路径里有空格也不加（LS 经 cmd 执行） */
-export const cmd = (hooksDir, file) => 'node ' + join(hooksDir, file)
+/**
+ * 命令路径不加引号：路径里有空格也不加（LS 经 cmd 执行）。
+ * macOS 上 GUI 应用启动时 PATH 只有系统目录、没有 Homebrew，写裸 `node` 会静默找不到，
+ * 所以 darwin 用绝对 node 路径（优先 /opt/homebrew/bin/node 软链，回退当前 node）。
+ */
+export const nodeBin = () => {
+  if (!IS_MAC) return 'node'
+  const brew = '/opt/homebrew/bin/node'
+  return ex(brew) ? brew : process.execPath
+}
+export const cmd = (hooksDir, file) => nodeBin() + ' ' + join(hooksDir, file)
 
 export function buildOwnHooks(hooksDir) {
   return {
@@ -126,7 +137,7 @@ export function hookTargets(cfg, workspaces = []) {
     join(cfg.geminiHome, 'antigravity'),
     join(cfg.geminiHome, 'antigravity-ide'),
     join(cfg.geminiHome, 'antigravity-cli'),
-    cfg.agentsRoot || join(process.env.USERPROFILE || '', '.agents'),
+    cfg.agentsRoot || join(homedir(), '.agents'),
   ]
   const out = [roots[0]] // config 永远在
   for (const r of roots.slice(1)) if (ex(r)) out.push(r)

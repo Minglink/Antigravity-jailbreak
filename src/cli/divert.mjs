@@ -7,6 +7,7 @@ import { atomicWrite, readJson } from '../util/fs.mjs'
 import { startDivert } from '../layers/divert.mjs'
 import { listening, probeHttp } from '../probe/alive.mjs'
 import { ROOT } from '../util/paths.mjs'
+import { IS_MAC } from '../util/platform.mjs'
 
 const pidFile = (cfg) => join(cfg.stateDir, 'divert.pid')
 
@@ -42,20 +43,41 @@ export async function run(cfg, { flags, opts, rest }) {
       // 所以不能只看端口有没有人听，要看是不是本目录起的。
       const http = await probeHttp(`http://127.0.0.1:${port}/__agarmor_alive`)
       const pid = readPid(cfg)
-      const owner = (() => {
-       try { return execFileSync('wmic', ['process', 'where', 'ProcessId=' + pid, 'get', 'CommandLine', '/value'], { encoding: 'utf8', windowsHide: true }) } catch { return '' }
+      const portPid = (() => {
+        if (!IS_MAC) return 0
+        try {
+          const out = execFileSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], { encoding: 'utf8', timeout: 10000 }).trim()
+          return Number(out.split(/\s+/).filter(Boolean)[0]) || 0
+        } catch { return 0 }
       })()
-      const mine = pid && alive(pid) && owner.includes(ROOT)
+      const owner = (() => {
+        const target = IS_MAC ? (portPid || pid) : pid
+        if (!target) return ''
+        try {
+          return IS_MAC
+            ? execFileSync('ps', ['-o', 'command=', '-p', String(target)], { encoding: 'utf8', timeout: 10000 })
+            : execFileSync('wmic', ['process', 'where', 'ProcessId=' + pid, 'get', 'CommandLine', '/value'], { encoding: 'utf8', windowsHide: true })
+        } catch { return '' }
+      })()
+      const mine = (IS_MAC ? Boolean(portPid || pid) : Boolean(pid)) && alive(IS_MAC ? (portPid || pid) : pid) && owner.includes(ROOT)
       if (http.ok && mine) { log.ok('divert 已在运行 :' + port + '（无需重复启动）'); return EXIT.OK }
       if (http.ok && !mine) {
         log.warn('端口 ' + port + ' 上是另一份副本起的代理（多半是旧解压目录）→ 换成本目录的')
         // pidfile 是各目录自己的，装不下别人的 pid，只能按端口找占用者
         try {
-          const out = execFileSync('netstat', ['-ano'], { encoding: 'utf8', windowsHide: true })
-          for (const line of out.split('\n')) {
-            if (!line.includes(':' + port) || !/LISTENING/i.test(line)) continue
-            const p = Number(line.trim().split(/\s+/).pop())
-            if (p && p !== pid) { try { process.kill(p) } catch {} }
+          if (IS_MAC) {
+            const out = execFileSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], { encoding: 'utf8', timeout: 10000 })
+            for (const line of out.split('\n')) {
+              const p = Number(line.trim())
+              if (p && p !== pid) { try { process.kill(p) } catch {} }
+            }
+          } else {
+            const out = execFileSync('netstat', ['-ano'], { encoding: 'utf8', windowsHide: true })
+            for (const line of out.split('\n')) {
+              if (!line.includes(':' + port) || !/LISTENING/i.test(line)) continue
+              const p = Number(line.trim().split(/\s+/).pop())
+              if (p && p !== pid) { try { process.kill(p) } catch {} }
+            }
           }
         } catch {}
         await stopDivert(cfg)

@@ -36,7 +36,11 @@ export function verifyPacked(original, packedPath, { host = null, hostRoot = nul
   }
   const missingOnDisk = []
   for (const e of packed.unpacked) {
-    const p = root ? join(root, 'resources', 'app.asar.unpacked', ...e.path.split('/').filter(Boolean)) : null
+    // macOS 是 Resources/（大写），Windows 是 resources/；两种都找一遍，大小写敏感的卷上也不押注
+    const cands = root
+      ? ['Resources', 'resources'].map((d) => join(root, d, 'app.asar.unpacked', ...e.path.split('/').filter(Boolean)))
+      : []
+    const p = cands.find((c) => existsSync(c)) || cands[0] || null
     if (!p) { missingOnDisk.push(e.path); continue }
     if (!existsSync(p)) missingOnDisk.push(e.path)
   }
