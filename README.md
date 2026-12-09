@@ -11,7 +11,7 @@
 <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="platform">
 <img src="https://img.shields.io/badge/node-%3E%3D%2020-green" alt="node">
 <img src="https://img.shields.io/badge/host-Antigravity%202.39.0-orange" alt="host">
-<img src="https://img.shields.io/badge/tests-148%2F148-brightgreen" alt="tests">
+<img src="https://img.shields.io/badge/tests-152%2F152-brightgreen" alt="tests">
 <img src="https://img.shields.io/badge/probe-144%20%E9%A2%98%20%E9%80%9A%E8%BF%87%2097.9%25-brightgreen" alt="probe">
 <img src="https://img.shields.io/badge/patches-72%20%E7%AD%89%E9%95%BF-critical" alt="patches">
 <img src="https://img.shields.io/badge/license-%E9%9D%9E%E5%95%86%E4%B8%9A-lightgrey" alt="license">
@@ -112,7 +112,7 @@ hooks:  clean  可执行=5/5      漂移=0
 
 ## 宿主版本
 
-当前画像 **2.39.0**。宿主升级不用等我：`host probe` 量漂移 → `reanchor` 出候选 →
+当前版本 **v3.0.0** · 画像 2.39.0。宿主升级不用等我：`host probe` 量漂移 → `reanchor` 出候选 →
 `ensure --apply` 打回去，画像按版本分目录存，老版本随时可回。
 
 <details>
@@ -232,7 +232,7 @@ node bin/agarmor.mjs badge check|push # 角标注入与自检
 [架构](docs/01-架构.md) · [用法](docs/02-用法.md) · [帧与话术](docs/03-帧与话术.md) · [排障](docs/04-排障.md) · [版本适配](docs/05-版本适配.md)
 
 ```powershell
-node --test --test-force-exit "tests/*.test.mjs"   # 148 条，零依赖
+node --test --test-force-exit "tests/*.test.mjs"   # 152 条，零依赖
 node bin/agarmor.mjs selftest                      # 打包 / 钩子 / 状态机自检
 ```
 
