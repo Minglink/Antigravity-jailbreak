@@ -47,7 +47,7 @@ export async function run(cfg, { flags, opts }) {
   for (const [name, r] of Object.entries(out.layers)) {
     if (name === 'hooks') {
       console.log(`hooks: ${r.clean ? 'clean' : 'DIRTY'}  可执行=${r.ran}/${r.total}  漂移=${r.drift.length}`)
-      for (const d of r.dead) console.log('   - 跑不起来: ' + d.file + ' (' + d.why + ')')
+      for (const d of r.dead) console.log('   - 钩子' + ({ timeout: '超时（2.39 起静默放行）', silent: '静默无输出（旧版按 deny 处理）', 'bad-json': '输出非法 JSON（protojson 会整条丢弃）' }[d.why] || '跑不起来') + ': ' + d.file + (d.note ? ' — ' + d.note : ''))
       for (const d of r.drift) console.log('   - 部署副本与源码不一致: ' + d)
       continue
     }
