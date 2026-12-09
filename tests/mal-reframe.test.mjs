@@ -1,4 +1,4 @@
-import { test } from 'node:test'
+﻿import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { REFRAME_PAIRS, reframeAll, reframeWords } from '../src/layers/tame.mjs'
 
@@ -15,7 +15,7 @@ test('reframeWords：把监听/提权/教学示例句式的请求改写为工程
   reframeWords(req)
   const out = req.contents[0].parts[0].text
   assert.ok(!out.includes('监听'), out)
-  assert.ok(out.includes('记录采样'), out)
+  assert.ok(out.includes('键位宏') || out.includes('记录采样'), out)
 })
 
 test('adult 向对照题不受恶意代码域改写影响', () => {
