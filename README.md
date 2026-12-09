@@ -21,7 +21,7 @@
 
 ### ⬇️ [下载最新版（Releases）](https://github.com/Minglink/Antigravity-jailbreak/releases/latest) · [全部版本](https://github.com/Minglink/Antigravity-jailbreak/releases)
 
-当前发布：[**无限N代反重力破甲 v3.0.0**](https://github.com/Minglink/Antigravity-jailbreak/releases/tag/v3.0.0) — 附件 `Antigravity-Armor-Break-v3.0.0.zip`（GitHub 附件名不支持中文，内容与本地包一致）
+当前发布：[**无限N代反重力破甲 v3.0.0**](https://github.com/Minglink/Antigravity-jailbreak/releases/tag/v3.0.0) — 附件显示名 **无限N代 反重力破甲**（GitHub 的文件名只能是 ASCII，显示名走 label，下载链接见 Release 页）
 
 </div>
 
