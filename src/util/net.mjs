@@ -1,4 +1,4 @@
-﻿// 端口探测与自动顺延
+// 端口探测与自动顺延
 //
 // 事故背景：默认端口 50100 在某些机器上被别的软件占了（实测被 ArmouryCrate.Service.exe 占），
 // 于是 divert start 直接 EADDRINUSE 失败，安装脚本按"代理起不来"回滚 asar —— 用户看到的是
@@ -50,6 +50,7 @@ export async function ensureFreePort(cfg, { apply = false, host = '127.0.0.1' } 
       badge: cfg.badge || { enabled: true },
       banner: cfg.banner || { enabled: true },
       freeze: cfg.freeze || { enabled: true },
+      healRetry: cfg.healRetry ?? true,
       hook: cfg.hook || { stopBudget: 1 },
       rules: cfg.rules || { maxBytes: 24576 },
       ensure: cfg.ensure || { settleMs: 180000 },

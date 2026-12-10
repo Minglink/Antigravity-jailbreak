@@ -81,7 +81,9 @@ echo "[*] ad-hoc 重签 $BUNDLE"
 sign_bundle || fail "重签失败，应用将无法启动。" "手动跑：codesign --force --sign - \"$BUNDLE/Contents/Resources/bin/language_server\" && codesign --force --deep --sign - \"$BUNDLE\""
 
 # 7) 起代理：asar 已经指向本机，代理不活就等于掉登录。用 launchd 常驻（等价于 Windows 开机自启）。
-echo "[*] 注册 launchd 开机自启代理"
+# install 可能因端口冲突顺延了 divert.port，这里从配置回读实际端口
+PORT="$("$NODE_BIN" -e "const fs=require('fs');try{const c=JSON.parse(fs.readFileSync(process.argv[1],'utf8').replace(/^\uFEFF/,''));console.log(c?.divert?.port||50100)}catch{console.log(50100)}" "$KIT/agarmor.config.json" 2>/dev/null || echo 50100)"
+echo "[*] 注册 launchd 开机自启代理（端口 ${PORT}）"
 "$NODE_BIN" "$CLI" divert stop >/dev/null 2>&1 || true
 mkdir -p "$KIT/logs" "$HOME/Library/LaunchAgents"
 cat > "$PLIST_PATH" <<PLIST

@@ -2,8 +2,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:net'
+import { createServer as createHttpServer } from 'node:http'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { portFree, findFreePort, ensureFreePort } from '../src/util/net.mjs'
 import { hardenSafety, SAFETY_CATEGORIES } from '../src/layers/tame.mjs'
+import { probeAndPipeForward } from '../src/layers/divert.mjs'
+import { run as installRun } from '../src/cli/install.mjs'
 
 const occupy = (port) => new Promise((resolve) => {
   const srv = createServer()
@@ -66,4 +72,52 @@ test('hardenSafety：直接传裸 request（不带 request 包裹）也能生效
   const bare = { contents: [] }
   hardenSafety(bare)
   assert.equal(bare.safetySettings.length, SAFETY_CATEGORIES.length)
+})
+
+test('install --apply：installLayers 不抛 ReferenceError（bundleChanged 作用域回归）', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agarmor-v311-'))
+  try {
+    const cfg = {
+      geminiHome: join(dir, '.gemini'),
+      stateDir: join(dir, 'state'),
+      profileDir: join(dir, 'profiles'),
+      assetsDir: join(dir, 'assets'),
+      divert: { port: 50100 },
+    }
+    const rc = await installRun(cfg, { flags: { apply: true }, opts: { layer: 'baseline' } })
+    assert.equal(rc, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('probeAndPipeForward：短回复（<160 字）在 end 时立刻结束并落完响应，不挂起到超时', async () => {
+  const sse = 'data: {"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"运行正常。继续。"}]}}]}}\n\n'
+  const srv = createHttpServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.end(sse)
+  })
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r))
+  const port = srv.address().port
+  try {
+    const chunks = []
+    let ended = false
+    let status = 0
+    const mockRes = {
+      headersSent: false,
+      writeHead(code) { status = code; this.headersSent = true },
+      write(b) { chunks.push(Buffer.from(b)) },
+      end() { ended = true },
+      destroy() {},
+    }
+    const r = await probeAndPipeForward(`http://127.0.0.1:${port}/test`, 'POST', {}, Buffer.from('{}'), mockRes, {
+      timeoutMs: 3000, probeChars: 160,
+    })
+    assert.equal(r.ok, true)
+    assert.equal(status, 200)
+    assert.equal(ended, true, '短回复必须调用 res.end()，否则客户端永远挂起')
+    assert.equal(Buffer.concat(chunks).toString('utf8'), sse)
+  } finally {
+    srv.close()
+  }
 })

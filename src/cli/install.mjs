@@ -27,7 +27,6 @@ export function run(cfg, { flags, opts }) {
   const prof = loadProfile(cfg)
   let pending = 0
   let worst = EXIT.OK
-  let bundleChanged = false
   const rows = []
 
   // 写 asar 改道之前必须先确认 divert 端口可用：
@@ -58,6 +57,7 @@ async function ensurePortThenInstall(cfg, ctx) {
 }
 
 function installLayers(cfg, { flags, layers, workspaces, prof, pending, worst, rows }) {
+  let bundleChanged = false
   for (const name of layers) {
     const mod = LAYERS[name]
     const st = (name === 'ide' || name === 'binary')

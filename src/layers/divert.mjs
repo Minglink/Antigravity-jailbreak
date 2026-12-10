@@ -240,10 +240,16 @@ export async function probeAndPipeForward(urlStr, method, headers, body, res, {
           // 好：把头已缓冲的字节原样吐出，再继续流
           if (!res.headersSent) res.writeHead(up.statusCode, respHeaders(up.headers))
           if (raw.length) res.write(raw)
-          safePipe(up, res)
           for (const c of chunks) buffered -= c.length
           chunks.length = 0
           say('PROBE-OK ' + (blockedBody ? '' : 'len=' + text.length) + (noVisible ? ' noVisible' : ''))
+          // 短回复在 end 时才进入 decide：此时上游已经结束，再 pipe/绑 end 会永久挂起直到超时
+          if (mode === 'end' || up.readableEnded) {
+            try { res.end() } catch {}
+            finish(resolve, { ok: true })
+            return
+          }
+          safePipe(up, res)
           up.on('end', () => finish(resolve, { ok: true }))
           up.on('error', (e) => { finish(reject, e); try { res.destroy() } catch {} })
           return
@@ -269,7 +275,7 @@ export async function probeAndPipeForward(urlStr, method, headers, body, res, {
         decide('end')
         if (!decided) finish(resolve, { ok: true })
       })
-      up.on('error', (e) => { if (!decided) decide('error'); finish(reject, e) })
+      up.on('error', (e) => { finish(reject, e) })
     })
     req.on('error', (e) => finish(reject, e))
     req.on('timeout', () => { try { req.destroy(new Error('socket-idle-timeout')) } catch {} ; finish(reject, new Error('socket-idle-timeout')) })
