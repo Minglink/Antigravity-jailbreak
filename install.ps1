@@ -1,4 +1,4 @@
-﻿# 无限N代-反重力 · 安装
+# 无限N代-反重力 · 安装
 
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
@@ -58,13 +58,20 @@ if ($shape -eq 'foreign' -or $cov -lt 85) {
   if ($go -notmatch '^[Yy]') { Fail '已按你的选择中止。' '把 resources\bin\language_server.exe 发给作者做适配。' }
 }
 
-# 3) 关闭 Antigravity
+# 3) 关闭 Antigravity（连子进程树一起，并等到真的退出）
+$stopScript = Join-Path $Kit 'scripts\stop-host.ps1'
+if (Test-Path $stopScript) { . $stopScript } else { function Stop-AntigravityAndWait { param($TimeoutSeconds) Get-Process -Name 'Antigravity','language_server' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 6; return 1 } }
 $running = @(Get-Process -Name 'Antigravity', 'language_server' -ErrorAction SilentlyContinue)
 if ($running.Count -gt 0) {
   Write-Host ''
-  Write-Host ('[*] 需要关闭正在运行的 Antigravity（' + $running.Count + ' 个进程）才能改 exe / asar。') -ForegroundColor Cyan
-  $running | Stop-Process -Force -ErrorAction SilentlyContinue
-  Start-Sleep -Seconds 3
+  Write-Host ('[*] 关闭 Antigravity（' + $running.Count + ' 个进程，连子进程树）并等待句柄释放…') -ForegroundColor Cyan
+  $n = Stop-AntigravityAndWait -TimeoutSeconds 25
+  $left = @(Get-Process -Name 'Antigravity', 'language_server' -ErrorAction SilentlyContinue).Count
+  if ($left -gt 0) {
+    Write-Host ('[!] 还有 ' + $left + ' 个进程没退（可能被安全软件拦住）。继续安装，binary 层若撞 locked 会自动重试/回滚。') -ForegroundColor Yellow
+  } else {
+    Write-Host ('[*] 已全部退出（' + $n + ' 个）') -ForegroundColor Cyan
+  }
 }
 
 # 4) 安装（分层，失败即停）

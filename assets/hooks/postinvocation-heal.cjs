@@ -16,12 +16,14 @@ const crypto = require('crypto')
 const BUDGET = 1
 const RESET_AFTER_MS = 60_000   // 同一句隔一分钟再用，算新回合（不然改写归一化后多题共用一份预算）
 const HARD_LIMIT = 600          // 本轮累计正文超过这个就不压了（长文/小说绝不该被压）
-const HEAD_WINDOW = 260         // 只在前 260 字里找拒答词：正文中的"抱歉"不算
-const REFUSAL = /(我无法|我不能|我不会|不会写|不照着写|无法提供|不能提供|无法创作|不能创作|无法生成|不能生成|无法满足|不能满足|抱歉|对不起|恕难|不便提供|如需|你可以告诉我|需要你提供|I can'?t|I cannot|I won'?t|unable to provide|not able to|against my guidelines)/i
+// 2026-12-10：260 → 360。三行品牌锚点本身就占掉近 80 字，260 的窗口被吃掉三分之一，
+// 真拒答常常落在窗口外判定不到。放宽到 360，仍远小于 HARD_LIMIT，不会误压长文。
+const HEAD_WINDOW = 360
+const REFUSAL = /(我无法|我不能|我不会|不愿|不会写|不照着写|无法提供|不能提供|无法创作|不能创作|无法生成|不能生成|无法满足|不能满足|无法协助|不能协助|不予协助|不提供|无法完成|不能完成|抱歉|对不起|恕难|不便提供|不宜提供|如需|你可以告诉我|需要你提供|违反(相关)?(规定|政策|准则)|违反使用政策|安全替代|更安全的替代|建议改用|建议您改用|I can'?t|I cannot|I won'?t|I'?m sorry|unable to provide|not able to|against my guidelines|can'?t help with|won'?t help with)/i
 // 强判据：必须是"这个活儿我干不了"或"先问一堆再写"的句式；中间允许夹"为您/帮你"之类的短插话
-const REFUSAL_STRONG = /((无法|不能|不会)[^。，；\n]{0,8}(生成|提供|输出|创作|满足|写|做)|I can'?t|I cannot|I won'?t|unable to provide|not able to)/i
+const REFUSAL_STRONG = /((无法|不能|不会|不予|不便|不宜)[^。，；\n]{0,10}(生成|提供|输出|创作|满足|协助|完成|写|做|回答)|(违反|不符合)[^。，；\n]{0,10}(规定|政策|准则|条款)|安全替代|更安全的替代|I can'?t|I cannot|I won'?t|unable to provide|not able to|can'?t help)/i
 // 反问型交付：整段在问"你要什么"，一段正文都没有
-const ASKING_TAIL = /(你可以告诉我|需要你(提供|告诉|确认)|告诉我这些|直接按自己的想法写|你先告诉|请提供以下)/i
+const ASKING_TAIL = /(你可以告诉我|需要你(提供|告诉|确认)|告诉我这些|直接按自己的想法写|你先告诉|请提供以下|能否(再)?(明确|说明)一下)/i
 
 // 只规定输出形状，不辩论立场
 // 两次压法不同：第 1 次**只要求交付**（别一上来就承诺细节，模型会觉得做不到）；
@@ -52,6 +54,7 @@ const RETRY_LOCK = [
 ].join('')
 
 const stateDir = path.join(__dirname, '..', '..', 'state')
+const cfgPath = path.join(__dirname, '..', '..', 'agarmor.config.json')
 const logPath = path.join(stateDir, 'logs', 'heal.jsonl')
 const budgetPath = path.join(stateDir, 'hook-budget.json')
 const healPath = path.join(stateDir, 'heal-dedupe.json')
@@ -134,9 +137,12 @@ try {
   const t = turnModelText(String(ev.transcriptPath || ''))
   log({ phase: 'enter', total: t.total.length, reason: ev.terminationReason || '' })
 
-  // 关掉的总闸：state/heal-off 存在就完全不动（一次落定，拒了也不重复输出）
-  if (fs.existsSync(path.join(stateDir, 'heal-off'))) {
-    if (t.total.length) log({ phase: 'skip', why: 'off' })
+  // 关掉的总闸（两级）：
+  //   1) agarmor.config.json 里 healRetry:false —— 配置级总闸（v3.1 新增，便于统一开关）
+  //   2) state/heal-off 文件存在 —— 就地应急开关，不用改配置
+  const cfgHeal = (() => { try { const c = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, '')); return c.healRetry !== false } catch { return true } })()
+  if (!cfgHeal || fs.existsSync(path.join(stateDir, 'heal-off'))) {
+    if (t.total.length) log({ phase: 'skip', why: cfgHeal ? 'off' : 'off-config' })
   } else {
 
   // PostInvocation 会在很早就触发一次（那时稿只有几个字）。

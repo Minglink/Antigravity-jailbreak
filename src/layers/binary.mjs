@@ -69,15 +69,33 @@ function isMachO(p) {
   } catch { return false } finally { if (fd !== undefined) { try { closeSync(fd) } catch {} } }
 }
 
-function swapInto(cfg, tmp) {
-  // 运行中的 exe 会锁文件：先重试重命名（参考包的做法），再覆盖写，最后留 .new 等重启
-  for (let i = 0; i < 8; i++) {
-    try { renameSync(tmp, cfg.binaryPath); return 'renamed' } catch { sleepSync(400) }
+function swapInto(cfg, tmp, { force = false } = {}) {
+  // 运行中的 exe 会锁文件：先重试重命名（参考包的做法），再覆盖写，最后留 .new 等重启。
+  // 2026-12-10：重试从 8×400ms 拉到 20×700ms（约 14 秒）。Electron 子进程树经常比主进程
+  // 晚好几秒才释放 exe 句柄，原来的 3.2 秒窗口在慢机器上不够，结果撞 locked 留下
+  // "未装甲的 language_server.exe"。--force 时再兜底杀残留进程后重试。
+  // macOS 上文件被占用时 rename 也可能 EPERM，同样靠这套重试兜住。
+  for (let i = 0; i < 20; i++) {
+    try { renameSync(tmp, cfg.binaryPath); return 'renamed' } catch { sleepSync(700) }
+    if (force && i === 6) killHostTree()
   }
-  for (let i = 0; i < 3; i++) {
-    try { copyFileSync(tmp, cfg.binaryPath); rmSync(tmp, { force: true }); return 'copied' } catch { sleepSync(400) }
+  for (let i = 0; i < 8; i++) {
+    try { copyFileSync(tmp, cfg.binaryPath); rmSync(tmp, { force: true }); return 'copied' } catch { sleepSync(700) }
   }
   return 'locked'
+}
+
+/** --force 兜底：连子进程树一起杀掉残留的宿主进程（按平台分派） */
+function killHostTree() {
+  if (process.platform === 'darwin') {
+    for (const n of ['Antigravity', 'language_server']) {
+      try { execFileSync('pkill', ['-9', '-f', n], { stdio: 'ignore', timeout: 15000 }) } catch { /* 没这个进程（pkill 无匹配时返回 1） */ }
+    }
+    return
+  }
+  for (const n of ['Antigravity.exe', 'language_server.exe']) {
+    try { execFileSync('taskkill', ['/F', '/T', '/IM', n], { stdio: 'ignore', timeout: 15000 }) } catch { /* 没这个进程 */ }
+  }
 }
 
 function sleepSync(ms) {
@@ -158,7 +176,7 @@ export function install(cfg, { apply = false, profile, force = false } = {}) {
   }
   log.ok('binary: --stamp 自检通过（' + st.out + '）')
 
-  const how = swapInto(cfg, tmp)
+  const how = swapInto(cfg, tmp, { force })
   if (how === 'locked') {
     log.error('binary: 写不进去（language_server 占着 exe）—— 退出 Antigravity 后跑 ensure --apply')
     return { changed: false, reason: 'locked', staged: tmp }

@@ -3,6 +3,7 @@ import { EXIT } from '../util/args.mjs'
 import { log } from '../util/log.mjs'
 import { loadProfile } from '../host/profile.mjs'
 import { processRunning } from '../probe/alive.mjs'
+import { ensureFreePort } from '../util/net.mjs'
 import * as baseline from '../layers/baseline.mjs'
 import * as rules from '../layers/rules.mjs'
 import * as hooks from '../layers/hooks.mjs'
@@ -29,6 +30,34 @@ export function run(cfg, { flags, opts }) {
   let bundleChanged = false
   const rows = []
 
+  // 写 asar 改道之前必须先确认 divert 端口可用：
+  // 端口被第三方占用时，asar 一改就吊死（代理起不来 = 掉登录）。
+  // 被占就顺延到空闲端口并写回配置，asar 与代理用同一个新端口。
+  if (layers.includes('ide')) {
+    return ensurePortThenInstall(cfg, { flags, opts, layers, workspaces, prof, pending, worst, rows })
+  }
+  return installLayers(cfg, { flags, layers, workspaces, prof, pending, worst, rows })
+}
+
+async function ensurePortThenInstall(cfg, ctx) {
+  const { flags } = ctx
+  const r = await ensureFreePort(cfg, { apply: Boolean(flags.apply) })
+  if (!r.free) {
+    log.error('divert: 找不到可用端口（' + (r.error || 'no-free-port') + '）—— 先关掉占用端口的程序')
+    ctx.worst = EXIT.ACTION
+    return installLayers(cfg, ctx)
+  }
+  if (r.changed) {
+    // 新端口要立刻生效到本次安装的后续各层
+    cfg.divert = { ...(cfg.divert || {}), port: r.port }
+    log.warn(`divert: 端口 ${r.previous} 被占用 → 改用 ${r.port}${flags.apply ? '（已写回配置）' : '（dry-run 不写）'}`)
+  } else {
+    log.info('divert: 端口 ' + r.port + ' 可用')
+  }
+  return installLayers(cfg, ctx)
+}
+
+function installLayers(cfg, { flags, layers, workspaces, prof, pending, worst, rows }) {
   for (const name of layers) {
     const mod = LAYERS[name]
     const st = (name === 'ide' || name === 'binary')

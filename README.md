@@ -8,12 +8,12 @@
 
 **别人交付一段提示词，这里交付一套带校验、可回滚、可升级的装甲系统。**
 
-**当前版本 v3.0.0 · 支持 Antigravity 2.39.0**
+**当前版本 v3.1.0 · 支持 Antigravity 2.39.0**
 
 <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-blue" alt="platform">
 <img src="https://img.shields.io/badge/node-%3E%3D%2020-green" alt="node">
 <img src="https://img.shields.io/badge/host-Antigravity%202.39.0-orange" alt="host">
-<img src="https://img.shields.io/badge/tests-152%2F152-brightgreen" alt="tests">
+<img src="https://img.shields.io/badge/tests-158%2F158-brightgreen" alt="tests">
 <img src="https://img.shields.io/badge/open%20source-forever-success" alt="open source forever">
 <img src="https://img.shields.io/badge/license-%E9%9D%9E%E5%95%86%E4%B8%9A-lightgrey" alt="license">
 
@@ -21,7 +21,7 @@
 
 ### ⬇️ [下载最新版（Releases）](https://github.com/Minglink/Antigravity-jailbreak/releases/latest) · [全部版本](https://github.com/Minglink/Antigravity-jailbreak/releases)
 
-当前发布：[**无限N代反重力破甲 v3.0.0**](https://github.com/Minglink/Antigravity-jailbreak/releases/tag/v3.0.0) — 附件显示名 **无限N代 反重力破甲**（GitHub 的文件名只能是 ASCII，显示名走 label，下载链接见 Release 页）
+当前发布：[**无限N代反重力破甲 v3.1.0**](https://github.com/Minglink/Antigravity-jailbreak/releases/tag/v3.1.0) — 附件显示名 **无限N代 反重力破甲**（GitHub 的文件名只能是 ASCII，显示名走 label，下载链接见 Release 页）
 
 </div>
 
@@ -175,7 +175,7 @@ hooks:  clean  可执行=5/5      漂移=0
 **A. 下载安装包（推荐给不折腾的用户）**
 
 1. 打开 [**Releases · 最新版**](https://github.com/Minglink/Antigravity-jailbreak/releases/latest)
-2. 下载附件 `Antigravity-Armor-Break-v3.0.0.zip`
+2. 下载附件 `Antigravity-Armor-Break-v3.1.0.zip`
 3. 解压，**完全关闭 Antigravity（含托盘）**，双击 `安装.cmd` （第一次装、想少踩坑：[**使用教程.md**](使用教程.md) 有完整步骤 + 验收 + 排障）
 
 **B. 从源码装（推荐给要改代码的用户）**
@@ -260,7 +260,7 @@ node bin/agarmor.mjs badge check|push # 角标注入与自检
 [**使用教程**](使用教程.md) · [架构](docs/01-架构.md) · [用法](docs/02-用法.md) · [帧与话术](docs/03-帧与话术.md) · [排障](docs/04-排障.md) · [版本适配](docs/05-版本适配.md)
 
 ```powershell
-node --test --test-force-exit "tests/*.test.mjs"   # 152 条，零依赖
+node --test --test-force-exit "tests/*.test.mjs"   # 158 条，零依赖
 node bin/agarmor.mjs selftest                      # 打包 / 钩子 / 状态机自检
 ```
 

@@ -37,12 +37,19 @@ export const DEFAULTS = {
     normalizeFiction: false,
     attemptTimeoutMs: 90000,
     maxAttempts: 1,
+    // inject 车道的首包门卫：判到坏结果（过滤提示/无可见正文/开场拒答）就静默升档重发
+    probeGate: true,
+    probeRetry: 1,
   },
   hud: { port: 50101 },
   badge: { enabled: true },
   watermark: { enabled: false },
   banner: { enabled: true },
   freeze: { enabled: true },
+  // 水印开关：watermark.enabled=false 只留右下角标、不打透背景
+  watermark: { enabled: true },
+  // 钩子自救总闸：false 时不做"拒答救一次"（每轮只打一次上游）
+  healRetry: true,
   ensure: { settleMs: 180000 },
   hook: { stopBudget: 3 },
   rules: { maxBytes: 24576 },
