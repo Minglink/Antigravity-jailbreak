@@ -1,4 +1,4 @@
-# 无限N代-反重力 · 卸载（完整回到原样）
+﻿# 无限N代-反重力 · 卸载（完整回到原样）
 
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}

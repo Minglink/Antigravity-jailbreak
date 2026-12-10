@@ -1,4 +1,4 @@
-# 无限N代-反重力 · 安装
+﻿# 无限N代-反重力 · 安装
 
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}

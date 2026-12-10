@@ -80,6 +80,34 @@ foreach ($p in $mustHave) {
 }
 Say '关键路径：全部在位' 'Green'
 
+# ── 2.5) .ps1 必须带 UTF-8 BOM ───────────────────────────
+# Windows PowerShell 5.1 读无 BOM 的 UTF-8 会按 ANSI/GBK 解，中文变乱码并直接语法报错。
+# 安装入口是 安装.cmd → powershell -File install.ps1，所以 install.ps1 一旦丢 BOM，
+# 用户双击就是一片 ParserError（v3.1.1 实测踩到）。在打包阶段强制补回来并断言。
+$ps1 = @(Get-ChildItem (Join-Path $Stage $Name) -Recurse -File -Filter *.ps1)
+$fixedBom = 0
+$utf8Bom = New-Object System.Text.UTF8Encoding($true)
+foreach ($f in $ps1) {
+  $bytes = [System.IO.File]::ReadAllBytes($f.FullName)
+  $hasBom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+  if (-not $hasBom) {
+    $text = $null
+    try {
+      $strict = [System.Text.Encoding]::GetEncoding('utf-8', [System.Text.EncoderFallback]::ExceptionFallback, [System.Text.DecoderFallback]::ExceptionFallback)
+      $text = $strict.GetString($bytes)
+    } catch { $text = [System.Text.Encoding]::GetEncoding(936).GetString($bytes) }
+    [System.IO.File]::WriteAllText($f.FullName, $text, $utf8Bom)
+    $fixedBom++
+  }
+}
+Say ("`.ps1 BOM 检查：{0} 个，补 BOM {1} 个" -f $ps1.Count, $fixedBom) 'Green'
+foreach ($f in $ps1) {
+  $b = [System.IO.File]::ReadAllBytes($f.FullName)
+  if (-not ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF)) {
+    throw ("`.ps1 仍然没有 BOM（双击安装会报语法错）：" + $f.Name)
+  }
+}
+
 # ── 3) 冒烟：从临时副本解析一遍模块（不需要宿主在跑） ──
 $node = Get-Command node -ErrorAction SilentlyContinue
 if ($node) {

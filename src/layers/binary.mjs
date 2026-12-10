@@ -25,6 +25,8 @@ export function status(cfg, profile) {
   if (g.shape === 'armored-residual' && !v.clean) notes.push('residual:' + g.pending)
   // 未装甲也是待办：verify 的 reasons 就是缺口（marker 缺失 / 锚点仍在）
   if (!v.clean && !['foreign', 'foreign-armor'].includes(g.shape)) notes.push(...v.reasons.slice(0, 3))
+  // 已装甲但原件库里没有原件 → 卸载会还原不了，必须报出来
+  if (g.armored && !originalKeyFor(cfg, cfg.binaryPath)) notes.push('no-original')
   return { layer: 'binary', pending: notes.length, notes, shape: g.shape, covered: g.pending, total: g.total }
 }
 
@@ -109,7 +111,18 @@ export function install(cfg, { apply = false, profile, force = false } = {}) {
 
   if (g.shape === 'foreign' && !force) { log.error('binary: 形状 foreign，先 reanchor'); return { changed: false, reason: 'need-reanchor' } }
   if (g.shape === 'foreign-armor' && !force) { log.error('binary: 检测到外来装甲，需要 --force-foreign'); return { changed: false, reason: 'foreign-armor' } }
-  if (g.shape === 'armored' && verifyBinary(cfg, profile).clean) { log.info('binary: already armored & clean (noop)'); return { changed: false } }
+  if (g.shape === 'armored' && verifyBinary(cfg, profile).clean) {
+    // 已装甲且完好 → 无事可做。但要确认**原件库里有这台机器这个 exe 的原件**，
+    // 否则将来从一个新解压的目录卸载会报 no-original、exe 留在装甲态（v3.1.1 实测踩到）。
+    const hasOrig = Boolean(originalKeyFor(cfg, cfg.binaryPath))
+    if (!hasOrig) {
+      log.warn('binary: 已装甲但原件库里没有对应原件 —— 卸载将无法还原 exe')
+      log.warn('        处置：先用 卸载.cmd 回官方，再重装；或把官方 language_server.exe 放回 resources\\bin')
+      return { changed: false, reason: 'no-original', warning: true }
+    }
+    log.info('binary: already armored & clean (noop)')
+    return { changed: false }
+  }
 
   // 半打状态：先还原原件再重打（否则二次填充空格）
   let origKey = originalKeyFor(cfg, cfg.binaryPath)
