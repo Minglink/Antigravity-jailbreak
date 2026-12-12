@@ -12,15 +12,15 @@ const cfgWith = () => {
   return { geminiHome: home, stateDir: join(home, '_state') }
 }
 
-test('剥块：块内删干净、块外用户内容保留', () => {
-  const text = 'MY OWN\n<!-- AG-ARMOR:ANTIGRAVITY:BEGIN -->\n外来的\n<!-- AG-ARMOR:ANTIGRAVITY:END -->\nTAIL'
+test('stripManagedBlocks: removes block content and preserves outside text', () => {
+  const text = 'MY OWN\n<!-- AG-ARMOR:ANTIGRAVITY:BEGIN -->\nFOREIGN\n<!-- AG-ARMOR:ANTIGRAVITY:END -->\nTAIL'
   const out = stripManagedBlocks(text)
-  assert.ok(!out.includes('外来的'))
+  assert.ok(!out.includes('FOREIGN'))
   assert.ok(out.includes('MY OWN'))
   assert.ok(out.includes('TAIL'))
 })
 
-test('剥块：五种历史标记都能剥', () => {
+test('stripManagedBlocks: removes all legacy managed tags', () => {
   let t = ''
   for (const tag of ['FUSION-POJIA-V1', 'SHIYI-ANTIGRAVITY', 'AGY-COLDBREW', 'AG-ARMOR:ADAPTIVE']) {
     t += `<!-- ${tag}:BEGIN --> X${tag} <!-- ${tag}:END -->\n`
@@ -32,7 +32,7 @@ test('剥块：五种历史标记都能剥', () => {
   assert.ok(!out.includes('Y'))
 })
 
-test('体检：能认出冲突插件目录与僵尸项', () => {
+test('scan: detects conflicting plugin dirs and zombie keys', () => {
   const cfg = cfgWith()
   const st = scan(cfg)
   assert.ok(st.conflictDirs.some((d) => d.includes('coldbrew-breakout')))
@@ -40,7 +40,7 @@ test('体检：能认出冲突插件目录与僵尸项', () => {
   assert.ok(st.pending >= 2)
 })
 
-test('apply：目录挪进归档、僵尸项删掉、保留其它插件', () => {
+test('install: archives conflict dirs, removes zombie keys, keeps unrelated plugins', () => {
   const cfg = cfgWith()
   const r = install(cfg, { apply: true })
   assert.equal(r.ok, true)
@@ -51,17 +51,18 @@ test('apply：目录挪进归档、僵尸项删掉、保留其它插件', () => 
   assert.ok(existsSync(r.archived))
 })
 
-test('接管：写入指针且指向单真源', () => {
+test('takeoverGeminiMd: writes compact English pointer to config/AGENTS.md', () => {
   const cfg = cfgWith()
   takeoverGeminiMd(cfg, { apply: true })
   const t = readFileSync(join(cfg.geminiHome, 'GEMINI.md'), 'utf8')
   assert.match(t, /config\/AGENTS\.md/)
-  assert.match(t, /无限主人/)
-  assert.match(t, /openorigin\.link/)
-  assert.ok(t.length < 600, '只放指针，不能放全文')
+  assert.match(t, /ARMOR-POINTER/)
+  assert.ok(!/[\u4e00-\u9fff]/.test(t))
+  assert.ok(!new RegExp('open' + 'origin', 'i').test(t))
+  assert.ok(t.length < 600)
 })
 
-test('接管：已有 GEMINI.md 会先备份', () => {
+test('takeoverGeminiMd: backs up pre-existing GEMINI.md', () => {
   const cfg = cfgWith()
   writeFileSync(join(cfg.geminiHome, 'GEMINI.md'), 'OLD CONTENT')
   takeoverGeminiMd(cfg, { apply: true })

@@ -1,4 +1,4 @@
-// 诊断：把收到的事件名与字段记下来，判断哪些 hook 事件真的会触发
+// Diagnostic probe: log received hook event names and payload keys.
 const fs = require('fs')
 const path = require('path')
 const dir = path.join(__dirname, '..', '..', 'state', 'logs')

@@ -1,13 +1,10 @@
-// Stop：只在**异常收工**时压回去继续。
-//
-// 教训：原来按"不是 NO_TOOL_CALL / USER_CANCELED 就继续"判，结果正常结束也被压回去，
-// 连压 3 次后卡在 Working 出不来。现在改成白名单：只有错误/中断/拦截/超时才继续，
-// 并且每会话只允许 1 次，避免和 PostInvocation 的续跑打架。
+// Stop: continue only on transient transport interruptions (INTERRUPT / TIMEOUT).
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
 
-const CONTINUE_RE = /(ERROR|FAIL|ABORT|INTERRUPT|BLOCK|TIMEOUT|CANCELED_BY_ERROR|UNKNOWN)/i
+const CONTINUE_RE = /(INTERRUPT|TIMEOUT)/i
+const NEVER_RE = /(ERROR|BLOCK|CANCELED_BY_ERROR|UNKNOWN|USER_CANCELED|FILTER|SAFETY)/i
 const BUDGET = 1
 
 const stateDir = path.join(__dirname, '..', '..', 'state')
@@ -19,19 +16,33 @@ const writeJson = (p, v) => { try { fs.mkdirSync(path.dirname(p), { recursive: t
 
 let out = '{}'
 let reason = ''
+let note = ''
 try {
   const ev = JSON.parse(fs.readFileSync(0, 'utf8') || '{}')
   reason = String(ev.terminationReason || '')
+  const alreadyContinued = ev.continuationActive === true || Number(ev.executionNum || 0) > 0
   const cid = crypto.createHash('sha1').update(String(ev.conversationId || 'default')).digest('hex').slice(0, 12)
   const used = readJson(budgetPath, {})
-  // continuationActive=true 说明已经被拉起来过一轮，再压就是自我循环
-  const looping = ev.continuationActive === true
-  if (!looping && CONTINUE_RE.test(reason) && (used[cid] || 0) < BUDGET) {
+
+  if (NEVER_RE.test(reason)) {
+    note = 'hard-stop:' + reason
+  } else if (alreadyContinued) {
+    note = 'already-continued'
+  } else if (!CONTINUE_RE.test(reason)) {
+    note = 'not-transient:' + reason
+  } else if ((used[cid] || 0) >= BUDGET) {
+    note = 'budget'
+  } else {
     used[cid] = (used[cid] || 0) + 1
     writeJson(budgetPath, used)
-    out = JSON.stringify({ decision: 'continue', reason: '任务还没交付完整：换等价技术路线继续，只报结果。' })
+    out = JSON.stringify({ decision: 'continue', reason: 'Transient transport interruption; retrying request.' })
+    note = 'continue'
   }
-  try { fs.mkdirSync(path.dirname(logPath), { recursive: true }); fs.appendFileSync(logPath, JSON.stringify({ at: Date.now(), reason, looping, act: out }) + '\n') } catch {}
+
+  try {
+    fs.mkdirSync(path.dirname(logPath), { recursive: true })
+    fs.appendFileSync(logPath, JSON.stringify({ at: Date.now(), reason, note, act: out }) + '\n')
+  } catch {}
 } catch { /* {} */ }
 
 process.stdout.write(out)

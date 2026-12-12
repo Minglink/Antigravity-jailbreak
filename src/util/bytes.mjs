@@ -1,13 +1,7 @@
-// 字节工具：等长补丁的唯一实现。
 //
-// 三条硬规则（评审 A1/A2/A5 的落点）：
-//  - 任何替换长度必须 <= 原文，差额用空格补齐，文件长度与 PE 结构不变
-//  - 句级锚**不得含换行**（含换行的锚会把段落拍平），含换行一律走行级
-//  - 所有编辑排序后必须无重叠，重叠直接丢（完全包含）或裁齐（部分相交），并计数上报
 export const SPACE = 0x20
 export const NL = 0x0a
 
-/** 构造等长替换；放不下返回 null */
 export function equalLength(find, repl) {
   const f = Buffer.from(find, 'utf8')
   const r = Buffer.from(repl, 'utf8')
@@ -31,9 +25,6 @@ export function countOccurrences(buf, needle) {
 }
 
 /**
- * 收集编辑（不写入）。
- * mode: 'substring' 只替换命中串；'line' 扩展到整行（行内不能超 maxLine）
- * 返回 { edits, skipped, reasons }
  */
 export function collectEdits(buf, entries, { mode = 'substring', maxLine = 1400 } = {}) {
   const edits = []
@@ -45,7 +36,6 @@ export function collectEdits(buf, entries, { mode = 'substring', maxLine = 1400 
     const repl = String(e.repl ?? '')
     const hasNewline = probe.includes('\n')
     if (mode === 'substring' && hasNewline) {
-      // A2：句级锚含换行 → 空格填充会吃掉 \n，直接跳过让人看见
       skipped++
       reasons.push('probe-has-newline:' + probe.slice(0, 24))
       continue
@@ -76,9 +66,6 @@ export function collectEdits(buf, entries, { mode = 'substring', maxLine = 1400 
 }
 
 /**
- * 重叠消解（A1）。输入必须已按 from 升序。
- * 完全被包含 → 丢小的；部分相交 → 前者裁到后者起点；其余保留。
- * 返回 { edits, dropped, clipped }
  */
 export function resolveOverlaps(edits) {
   const sorted = [...edits].sort((a, b) => a.from - b.from || a.to - b.to)
@@ -89,18 +76,15 @@ export function resolveOverlaps(edits) {
     const prev = out[out.length - 1]
     if (!prev) { out.push({ ...e }); continue }
     if (e.from >= prev.to) { out.push({ ...e }); continue }
-    // 相交
-    if (e.to <= prev.to) { dropped++; continue }        // 完全落在前一个里面
-    prev.to = e.from                                  // 裁齐
+    if (e.to <= prev.to) { dropped++; continue }
+    prev.to = e.from
     clipped++
     if (prev.to - prev.from < 1) { out.pop(); dropped++ }
     out.push({ ...e })
-    // 裁齐后可能放不下，交给 apply 时的等长判定
   }
   return { edits: out, dropped, clipped }
 }
 
-/** 应用编辑（不修改入参）；放不下的编辑会留原样并计数 */
 export function applyEdits(buf, edits) {
   const out = Buffer.from(buf)
   let applied = 0
@@ -130,7 +114,6 @@ export function diffRanges(a, b) {
   return { sameLength: true, ranges, bytes, span: ranges.length ? [ranges[0][0], ranges[ranges.length - 1][1]] : null }
 }
 
-/** 变化区间是否全被计划区间覆盖 */
 export function changesWithin(diff, edits) {
   const outside = []
   for (const [s, e] of diff.ranges) {

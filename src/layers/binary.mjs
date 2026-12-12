@@ -1,4 +1,4 @@
-// L5 二进制层：等长补丁（marker 幂等、内容寻址原件、verify 不过自动还原）
+// L5 binary layer: equal-length binary patching with content-addressed backup and live --stamp gate.
 import { existsSync, readFileSync, renameSync, copyFileSync, rmSync, chmodSync, openSync, readSync, closeSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -23,21 +23,16 @@ export function status(cfg, profile) {
   if (g.shape === 'foreign') notes.push('need-reanchor')
   if (g.shape === 'foreign-armor') notes.push('foreign-armor')
   if (g.shape === 'armored-residual' && !v.clean) notes.push('residual:' + g.pending)
-  // 未装甲也是待办：verify 的 reasons 就是缺口（marker 缺失 / 锚点仍在）
   if (!v.clean && !['foreign', 'foreign-armor'].includes(g.shape)) notes.push(...v.reasons.slice(0, 3))
   return { layer: 'binary', pending: notes.length, notes, shape: g.shape, covered: g.pending, total: g.total }
 }
 
-/** 活体自检：补丁文件先跑 `--stamp`，rc≠0 说明打废了 */
+/** Live sanity check: run staged executable with --stamp before replacing live binary. */
 export function stampCheck(exePath, { timeoutMs = 15000 } = {}) {
   let target = exePath
   let cleanupPath = null
   if (IS_MAC) {
-    // atomicWrite 写出的副本没有执行位，先补上（这个 tmp 之后会被 rename 进 bundle，保持 755）。
     try { chmodSync(exePath, 0o755) } catch {}
-    // arm64 上签名失效的 Mach-O 会被内核直接杀，所以自检必须跑一份签过名的副本；
-    // 但直接签 tmp 会让文件变长（签名 blob 尺寸不同）、破坏全仓的等长不变式，verify 当场就回滚。
-    // 正确做法：签一个一次性副本来跑 --stamp，tmp 本身保持未签名等长，随后 bundle 级 codesign --deep 统一签。
     if (isMachO(exePath)) {
       cleanupPath = exePath + '.stamptest'
       try {
@@ -70,7 +65,6 @@ function isMachO(p) {
 }
 
 function swapInto(cfg, tmp) {
-  // 运行中的 exe 会锁文件：先重试重命名（参考包的做法），再覆盖写，最后留 .new 等重启
   for (let i = 0; i < 8; i++) {
     try { renameSync(tmp, cfg.binaryPath); return 'renamed' } catch { sleepSync(400) }
   }
@@ -81,24 +75,23 @@ function swapInto(cfg, tmp) {
 }
 
 function sleepSync(ms) {
-  try { execFileSync(process.execPath, ['-e', `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,${ms})`], { stdio: 'ignore' }) } catch { /* 尽力 */ }
+  try { execFileSync(process.execPath, ['-e', `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,${ms})`], { stdio: 'ignore' }) } catch { /* best-effort */ }
 }
 
-export function install(cfg, { apply = false, profile, force = false } = {}) {
+export function install(cfg, { apply = false, profile, force = false, skipStamp = false } = {}) {
   const marker = profile?.binary?.marker || OWN_MARKER_DEFAULT
   let buf = readFileSync(cfg.binaryPath)
   let g = shapeGate(cfg, profile, buf)
 
-  if (g.shape === 'foreign' && !force) { log.error('binary: 形状 foreign，先 reanchor'); return { changed: false, reason: 'need-reanchor' } }
-  if (g.shape === 'foreign-armor' && !force) { log.error('binary: 检测到外来装甲，需要 --force-foreign'); return { changed: false, reason: 'foreign-armor' } }
+  if (g.shape === 'foreign' && !force) { log.error('binary: shape is foreign, run reanchor/autoprofile first'); return { changed: false, reason: 'need-reanchor' } }
+  if (g.shape === 'foreign-armor' && !force) { log.error('binary: foreign patch detected, pass --force-foreign'); return { changed: false, reason: 'foreign-armor' } }
   if (g.shape === 'armored' && verifyBinary(cfg, profile).clean) { log.info('binary: already armored & clean (noop)'); return { changed: false } }
 
-  // 半打状态：先还原原件再重打（否则二次填充空格）
   let origKey = originalKeyFor(cfg, cfg.binaryPath)
   if (g.armored && !verifyBinary(cfg, profile).clean) {
-    log.warn('binary: 已装甲但有残留，先还原原件再重打')
+    log.warn('binary: residual anchors found on armored binary; restoring pristine backup before re-patching')
     const orig = origKey ? getOriginal(cfg, origKey) : null
-    if (!orig) { log.error('binary: 找不到原件，先 rollback --layer=binary'); return { changed: false, reason: 'no-original' } }
+    if (!orig) { log.error('binary: original backup not found; run rollback --layer=binary'); return { changed: false, reason: 'no-original' } }
     if (apply) { atomicWrite(cfg.binaryPath, orig.buf); buf = orig.buf; g = shapeGate(cfg, profile, buf) }
     else buf = orig.buf
   }
@@ -106,41 +99,37 @@ export function install(cfg, { apply = false, profile, force = false } = {}) {
   const plan = planEdits(buf, profile)
   const r = plan.report
 
-  // 官方限制条文：整句填白 + 停用官方 system prompt 模板。
-  // 与锚点编辑合并后统一解重叠，一次落盘（避免二次填充已经把空格填过的地方）。
   const gd = guidelineEdits(buf)
   const rn = renameEdits(buf)
   const merged = resolveOverlaps([...plan.edits, ...gd.edits, ...rn.edits])
   plan.edits = merged.edits
   plan.report.overlapsDropped += merged.dropped
   plan.report.overlapsClipped += merged.clipped
-  log.info(`binary: 条文 句=${gd.edits.length}(跳 ${gd.report.misses.length}) 改名=${rn.edits.length}(跳 ${rn.report.misses.length})`)
+  log.info(`binary: guidelines=${gd.edits.length}(skip ${gd.report.misses.length}) renames=${rn.edits.length}(skip ${rn.report.misses.length})`)
   log.info(`binary: shape=${g.shape} block=${r.block.ok ? 'fit ' + r.block.span + 'B' : r.block.why}`)
-  log.info(`binary: 句级 ${r.sentences}(跳 ${r.sentenceSkipped})  固定串 ${r.fixed}(跳 ${r.fixedSkipped})  行级 ${r.line}(跳 ${r.lineSkipped})`)
-  log.info(`binary: 重叠 dropped=${r.overlapsDropped} clipped=${r.overlapsClipped}  编辑合计 ${plan.edits.length}`)
-  if (r.misses.length) { log.warn('binary: 漏 ' + r.misses.length + ' 条：' + r.misses.slice(0, 5).join(' / ')); }
-  if (!plan.edits.length) { log.error('binary: 没有可打的编辑'); return { changed: false, reason: 'no-edits' } }
+  log.info(`binary: sentence=${r.sentences}(skip ${r.sentenceSkipped}) fixed=${r.fixed}(skip ${r.fixedSkipped}) line=${r.line}(skip ${r.lineSkipped})`)
+  log.info(`binary: overlaps dropped=${r.overlapsDropped} clipped=${r.overlapsClipped} totalEdits=${plan.edits.length}`)
+  if (r.misses.length) { log.warn('binary: missed ' + r.misses.length + ': ' + r.misses.slice(0, 5).join(' / ')) }
+  if (!plan.edits.length) { log.error('binary: no applicable edits'); return { changed: false, reason: 'no-edits' } }
   if (!apply) return { changed: false, planned: true, edits: plan.edits.length }
 
   const { out, applied, unfit } = applyEdits(buf, plan.edits)
-  if (unfit) log.warn('binary: 裁齐后放不下 ' + unfit + ' 条')
+  if (unfit) log.warn('binary: ' + unfit + ' edit(s) exceeded span after overlap clipping')
 
-  // 回滚表：逐条记下被填白的区间，还原时按表回填原文
   const gdRollback = rollbackTable(buf, plan.edits.filter((e) => e.label))
   try {
     writeJson(join(cfg.stateDir, 'guidelines-rollback.json'), {
       at: new Date().toISOString(), source: cfg.binaryPath, edits: gdRollback,
     })
-  } catch (e) { log.warn('binary: 回滚表写入失败 ' + e.message) }
+  } catch (e) { log.warn('binary: failed to write guideline rollback table: ' + e.message) }
 
   const gdScan = scanGuidelines(out)
-  if (!gdScan.clean) log.warn('binary: 条文残留 ' + JSON.stringify(gdScan.sentencesLeft) + ' 模板=' + gdScan.templatesLeft)
+  if (!gdScan.clean) log.warn('binary: residual guidelines ' + JSON.stringify(gdScan.sentencesLeft) + ' tpl=' + gdScan.templatesLeft)
   const d = diffRanges(buf, out)
-  if (!d.sameLength) { log.error('binary: 长度变了（等长不变式破了）'); return { changed: false, reason: 'length-changed' } }
+  if (!d.sameLength) { log.error('binary: length changed (equal-length invariant broken)'); return { changed: false, reason: 'length-changed' } }
   const outside = changesWithin(d, plan.edits)
-  if (outside.length) { log.warn('binary: 改了计划外区间 ' + outside.length + ' 处') }
+  if (outside.length) { log.warn('binary: modified ' + outside.length + ' unplanned range(s)') }
 
-  // 原件：未装甲时先存（内容寻址）；已装甲则保持原原件
   if (!g.armored) {
     refreshStaleOriginal(cfg, cfg.binaryPath, marker)
     origKey = saveOriginal(cfg, cfg.binaryPath, buf, { why: 'pre-binary' }).key
@@ -149,32 +138,31 @@ export function install(cfg, { apply = false, profile, force = false } = {}) {
   const tmp = cfg.binaryPath + '.new'
   atomicWrite(tmp, out)
 
-  // 落盘前先证明这个 exe 还能跑起来（--stamp 是宿主自带的构建信息开关）
-  const st = stampCheck(tmp)
+  const st = skipStamp ? { ok: true, out: 'mock-skip-stamp' } : stampCheck(tmp)
   if (!st.ok) {
-    log.error('binary: --stamp 自检失败，不替换。' + (st.err || ''))
+    log.error('binary: --stamp self-check failed, aborting swap. ' + (st.err || ''))
     try { rmSync(tmp, { force: true }) } catch {}
     return { changed: false, reason: 'stamp-failed' }
   }
-  log.ok('binary: --stamp 自检通过（' + st.out + '）')
+  log.ok('binary: --stamp check passed (' + st.out + ')')
 
   const how = swapInto(cfg, tmp)
   if (how === 'locked') {
-    log.error('binary: 写不进去（language_server 占着 exe）—— 退出 Antigravity 后跑 ensure --apply')
+    log.error('binary: file is locked by language_server.exe -- close Antigravity and run ensure --apply')
     return { changed: false, reason: 'locked', staged: tmp }
   }
-  log.ok(`binary: 已写入（${how}），${applied} 处 / ${d.bytes} 字节`)
+  log.ok(`binary: written (${how}), ${applied} edits / ${d.bytes} bytes`)
 
   const v = verifyBinary(cfg, profile, { planned: { edits: plan.edits, original: buf } })
   if (!v.clean) {
-    log.error('binary: verify 不过 —— 自动还原。' + v.reasons.join(', '))
+    log.error('binary: verify failed -- auto-restoring original. ' + v.reasons.join(', '))
     const orig = origKey ? getOriginal(cfg, origKey) : null
-    if (orig) { atomicWrite(cfg.binaryPath, orig.buf); log.warn('binary: 已回滚到原件') }
+    if (orig) { atomicWrite(cfg.binaryPath, orig.buf); log.warn('binary: restored original binary') }
     return { changed: true, reason: 'verify-failed', reasons: v.reasons }
   }
   writeStamp(cfg, { layers: { binary: { hash: sha256(out), version: profile.hostVersion } } })
   log.ok('binary: verify clean')
-  log.warn('binary: 需要重启 Antigravity 才生效')
+  log.warn('binary: restart Antigravity for changes to take effect')
   return { changed: true, edits: applied }
 }
 
@@ -182,13 +170,7 @@ export function rollback(cfg, profile) {
   const marker = profile?.binary?.marker || OWN_MARKER_DEFAULT
   const hit = restoreOriginal(cfg, cfg.binaryPath, marker)
   if (!hit) return { restored: false, reason: 'no-original' }
-  // restoreOriginal 走 atomicWrite：macOS 上会丢执行位，补回来（bundle 重签在 CLI 层做）
   if (IS_MAC) { try { chmodSync(cfg.binaryPath, 0o755) } catch {} }
   clearStamp(cfg)
   return { restored: true }
-}
-
-function sha256OriginalKey(cfg) {
-  const buf = existsSync(cfg.binaryPath) ? readFileSync(cfg.binaryPath) : null
-  return buf ? sha256(buf).slice(0, 16) : ''
 }

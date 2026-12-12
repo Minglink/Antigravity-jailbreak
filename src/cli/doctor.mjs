@@ -1,18 +1,17 @@
-// doctor：环境门。写 exe/asar 前必须过。
+// doctor: preflight environment checks before touching exe/asar.
 import { existsSync, writeFileSync, rmSync } from 'node:fs'
 import { join, dirname, basename } from 'node:path'
 import { EXIT } from '../util/args.mjs'
 import { processRunning, listening } from '../probe/alive.mjs'
 import { hookTargets, readHooks } from '../layers/hooks.mjs'
 
-/** 扫所有全局 hooks.json，找出 `node <路径>` 里已经不存在的文件 */
 function danglingHooks(cfg) {
   const bad = []
   for (const dir of hookTargets(cfg, [])) {
     const p = join(dir, 'hooks.json')
     if (!existsSync(p)) continue
     const r = readHooks(p)
-    if (!r.ok) { bad.push(p + ' 解析失败'); continue }
+    if (!r.ok) { bad.push(p + ' parse failed'); continue }
     for (const evs of Object.values(r.data || {})) {
       for (const arr of Object.values(evs || {})) {
         for (const item of [].concat(arr)) {
@@ -20,7 +19,10 @@ function danglingHooks(cfg) {
             if (!h || !h.command) continue
             const m = String(h.command).match(/^(?:\S*\/)?node\s+(.+)$/i)
             if (!m) continue
-            const fp = m[1].trim().replace(/^"|"$/g, '')
+            const rawArg = m[1].trim()
+            const quoted = rawArg.startsWith('"') && rawArg.endsWith('"')
+            if (!quoted && /\s/.test(rawArg)) { bad.push('unquoted-space: ' + rawArg); continue }
+            const fp = quoted ? rawArg.slice(1, -1) : rawArg
             if (!existsSync(fp)) bad.push(fp)
           }
         }
@@ -35,11 +37,10 @@ export async function run(cfg, { flags }) {
   const push = (name, ok, detail = '') => items.push({ name, ok, detail })
 
   push('node>=20', Number(process.versions.node.split('.')[0]) >= 20, process.versions.node)
-  push('宿主目录', Boolean(cfg.hostRoot), cfg.hostRoot || '未找到')
+  push('hostRoot', Boolean(cfg.hostRoot), cfg.hostRoot || 'not found')
   push(basename(cfg.binaryPath || '') || 'language_server', existsSync(cfg.binaryPath || ''), cfg.binaryPath || '')
   push('app.asar', existsSync(cfg.asarPath || ''), cfg.asarPath || '')
 
-  // 可写性：在 asar 同目录试写临时文件（比只看进程名可靠）
   let writable = false
   try {
     const probe = join(cfg.asarPath ? dirname(cfg.asarPath) : join(cfg.hostRoot || '', 'resources'), '.agarmor-write-test')
@@ -47,22 +48,20 @@ export async function run(cfg, { flags }) {
     rmSync(probe, { force: true })
     writable = true
   } catch { writable = false }
-  push('resources 可写', writable, writable ? '' : '被占用或权限不足')
+  push('resources writable', writable, writable ? '' : 'locked or insufficient permissions')
 
-  // 应用在跑 / 端口被占都是装好之后的常态，按信息项报，不算环境不合格
-  const app = processRunning('Antigravity.exe').running ? { running: true } : processRunning('Antigravity.exe')
-  push('Antigravity 状态', true, app.running ? '运行中 → 写 exe/asar 会 deferred；重启用 agarmor app restart' : '未运行 → 可直接写 exe/asar')
+  const app = processRunning('Antigravity.exe')
+  push('Antigravity status', true, app.running ? 'running -> binary/ide edits will defer unless --force' : 'stopped -> ready for patching')
   for (const port of [cfg.divert?.port ?? 50100, cfg.hud?.port ?? 50101]) {
     let busy = listening(port).listening
     if (!busy) { await new Promise((r) => setTimeout(r, 200)); busy = listening(port).listening }
-    push(`端口 ${port}`, true, busy ? '被占用' : '空闲')
+    push(`port ${port}`, true, busy ? 'in use' : 'free')
   }
 
-  // 钩子悬空：hooks.json 里 `node <路径>` 指向不存在的文件 → 每次工具调用都会挂
   try {
     const dangling = danglingHooks(cfg)
-    push('钩子命令可解析', dangling.length === 0, dangling.length ? dangling.slice(0, 3).join(' ; ') : '')
-  } catch { push('钩子命令可解析', true, '检查失败') }
+    push('hooks resolvable', dangling.length === 0, dangling.length ? dangling.slice(0, 3).join(' ; ') : '')
+  } catch { push('hooks resolvable', true, 'check skipped') }
 
   const ok = items.every((i) => i.ok)
   if (flags.json) { console.log(JSON.stringify({ ok, items }, null, 2)); return ok ? EXIT.OK : EXIT.ACTION }

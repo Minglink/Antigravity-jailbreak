@@ -1,22 +1,26 @@
 {
-    "name":  "agarmor",
-    "version":  "3.0.0",
-    "private":  true,
-    "type":  "module",
-    "description":  "Antigravity armor engine v3 · 2.39.0 judgement-reframe + offline-lab policy frame + malicious-code macro lexicon",
-    "bin":  {
-                "agarmor":  "bin/agarmor.mjs"
-            },
-    "engines":  {
-                    "node":  "\u003e=20"
-                },
-    "scripts":  {
-                    "selftest":  "node bin/agarmor.mjs selftest",
-                    "status":  "node bin/agarmor.mjs status",
-                    "verify":  "node bin/agarmor.mjs verify",
-                    "doctor":  "node bin/agarmor.mjs doctor",
-                    "build:profile":  "node scripts/build-profile.mjs",
-                    "test":  "node --test --test-concurrency=1 --test-force-exit \"tests/*.test.mjs\""
-                },
-    "license":  "SEE LICENSE IN LICENSE"
+  "name": "agarmor",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AgArmor — Frosted-Glass Compatibility, Routing & Hook Engine for Antigravity (Windows & macOS)",
+  "bin": {
+    "agarmor": "bin/agarmor.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "selftest": "node bin/agarmor.mjs selftest",
+    "status": "node bin/agarmor.mjs status",
+    "verify": "node bin/agarmor.mjs verify",
+    "doctor": "node bin/agarmor.mjs doctor",
+    "build:profile": "node scripts/build-profile.mjs",
+    "test": "node scripts/run-tests.mjs",
+    "autoprofile": "node bin/agarmor.mjs autoprofile",
+    "sandbox": "node bin/agarmor.mjs sandbox",
+    "build:installer": "node scripts/build-installer.mjs",
+    "release": "node scripts/build-installer.mjs"
+  },
+  "license": "SEE LICENSE IN LICENSE"
 }

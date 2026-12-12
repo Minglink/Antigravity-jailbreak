@@ -1,4 +1,3 @@
-// 常驻进程不得静默死：任何未捕获异常只落盘 + 记日志，不退出
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ensureDir } from '../util/fs.mjs'

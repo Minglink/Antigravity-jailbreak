@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { openAsar } from '../src/host/asar/read.mjs'
-import { injectBadge, MARK, BADGE_JS, badgeJs, logoSrc, TARGET_ENTRY } from '../src/layers/badge.mjs'
+import { injectBadge, MARK, BADGE_JS, badgeJs, logoSrc, TARGET_ENTRY, TEXT, SOURCE } from '../src/layers/badge.mjs'
 import { buildAsar } from './_helpers.mjs'
 
 const asarWith = (main) => {
@@ -13,17 +13,17 @@ const asarWith = (main) => {
   return openAsar(p)
 }
 
-test('角标：注入后带标记且只注入一次', () => {
+test('badge: injects marker once idempotently', () => {
   const r1 = injectBadge(asarWith('console.log("main")\n'))
   assert.equal(r1.changed, true)
   const text = r1.override.toString('utf8')
   assert.ok(text.includes(MARK))
   assert.ok(text.includes('web-contents-created'))
-  assert.ok(text.includes('无限N代'))
+  assert.ok(text.includes(TEXT))
   assert.equal(injectBadge(asarWith(text)).changed, false)
 })
 
-test('角标：缺 main.js 时明确失败', () => {
+test('badge: fails cleanly when main.js is missing', () => {
   const p = join(tmpdir(), 'badge2-' + Date.now() + '.asar')
   writeFileSync(p, buildAsar({ packed: { '/x.js': Buffer.from('1') } }))
   const r = injectBadge(openAsar(p))
@@ -31,44 +31,60 @@ test('角标：缺 main.js 时明确失败', () => {
   assert.equal(r.why, 'main-missing')
 })
 
-test('角标样式：白底 + 绿字，单一色调，不用荧光', () => {
+test('badge style: compact frosted dark glass pill anchored next to Settings', () => {
   const js = badgeJs('')
-  assert.match(js, /background:#ffffff/)
-  assert.match(js, /color:#12b76a/)
+  assert.match(js, /backdrop-filter:blur\(14px\)/)
+  assert.match(js, /background:rgba\(15,23,44,\.82\)/)
+  assert.match(js, /color:#ecf2ff/)
   assert.match(js, /ag-dot/)
-  assert.doesNotMatch(js, /#39FF14/)
+  assert.match(js, /findSettingsAnchor/)
+  assert.match(js, /\.surface-composer/)
+  assert.doesNotMatch(js, /#12b76a|#39FF14/)
 })
 
-test('角标点击：跳 O站 论坛', () => {
+test('badge click & cleanup: opens repository link and removes any legacy helper overlay', () => {
   const js = badgeJs('')
-  assert.match(js, /window\.open\("https:\/\/openorigin\.link\/"/)
+  assert.ok(js.includes(`const REPO_URL = ${JSON.stringify(SOURCE)}`))
+  assert.match(js, /window\.open\(REPO_URL/)
+  assert.match(js, /getElementById\('agarmor-helper-overlay'\)/)
+  assert.doesNotMatch(js, /__agarmor_reframe|__agarmor_helper_status|injectAndSend|50102/)
 })
 
-test('默认关闭背景水印：只留角标，不打透明底色、不插水印图', () => {
-  const js = badgeJs('data:image/webp;base64,AAAA')
-  assert.match(js, /const WM = false/)
-  assert.doesNotMatch(js, /background:transparent!important/)
-  assert.doesNotMatch(js, /data:image\/webp;base64,AAAA/)
-  assert.match(BADGE_JS, /const WM = false/)
+test('theme & optional logo: applies frosted midnight CSS tokens and disables background logo by default', () => {
+  const jsDefault = badgeJs('data:image/svg+xml;base64,AAAA')
+  assert.match(jsDefault, /--background:#0b1020!important/)
+  assert.match(jsDefault, /const LOGO_ON = false/)
+  assert.doesNotMatch(jsDefault, /z-index:-1/)
+  const jsLogo = badgeJs('data:image/svg+xml;base64,AAAA', { watermark: true, logo: true })
+  assert.match(jsLogo, /const LOGO_ON = true/)
+  assert.match(jsLogo, /pointer-events:none/)
+  assert.match(jsLogo, /z-index:4/)
 })
 
-test('背景水印（显式开启时）：用 logo 图、整窗居中、不吃点击、按原尺寸渲染', () => {
-  const js = badgeJs('data:image/webp;base64,AAAA', { watermark: true })
-  assert.match(js, /const WM = true/)
-  assert.match(js, /agarmor-watermark/)
-  assert.match(js, /img\.src = LOGO/)
-  assert.match(js, /pointer-events:none/)
-  assert.match(js, /max-width:100%/)
-  assert.doesNotMatch(js, /width:100%;height:auto;max-height:100%/, '不能拉伸，会糊')
-})
-
-test('水印图：base64 资源存在且可读', () => {
+test('watermark logo: built-in SVG data URL is valid', () => {
   const src = logoSrc()
-  assert.ok(src.startsWith('data:image/webp;base64,'), '应能读到 logo base64')
-  assert.ok(src.length > 10000, 'logo 太小了，可能没打包进去')
+  assert.ok(src.startsWith('data:image/svg+xml;base64,'))
+  assert.ok(src.length > 100)
 })
 
-test('兼容导出：BADGE_JS 仍是字符串', () => {
+test('compat export: BADGE_JS is a non-empty script string', () => {
   assert.equal(typeof BADGE_JS, 'string')
   assert.ok(BADGE_JS.includes('agarmor-badge'))
+})
+
+test('comfortaa UI font & rounded corners: injects @font-face, preserves monospace code blocks, widens font-src CSP, and attaches Win10 setShape', () => {
+  const jsOn = badgeJs('', { font: true, rounded: true, port: 50100 })
+  assert.match(jsOn, /@font-face\{font-family:'AgArmor Comfortaa'/)
+  assert.match(jsOn, /http:\/\/127\.0\.0\.1:50100\/__agarmor_font\/Comfortaa-Regular\.ttf/)
+  assert.match(jsOn, /code,pre,kbd,samp[\s\S]*--font-mono/)
+  assert.match(jsOn, /#agarmor-win-frame\{position:fixed;inset:var\(--ag-frame-top,0px\) 0 0 0;pointer-events:none;z-index:2147483000;border-radius:16px;',\n\s*'border:1px solid rgba\(72,96,152,\.28\);box-shadow:none\}/)
+  const jsOff = badgeJs('', { font: false, rounded: false, port: 50100 })
+  assert.doesNotMatch(jsOff, /AgArmor Comfortaa|__agarmor_font/)
+  assert.match(jsOff, /const RND = false/)
+  const r = injectBadge(asarWith('console.log("main")\n'), undefined, { font: true, rounded: true, port: 50100 })
+  const mainOut = r.override.toString('utf8')
+  assert.match(mainOut, /font-src/)
+  assert.match(mainOut, /setShape/)
+  assert.match(mainOut, /topClip = 1/)
+  assert.match(mainOut, /agarmor-badge v25/)
 })

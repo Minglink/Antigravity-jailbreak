@@ -1,4 +1,3 @@
-// 路径与配置：项目根、state 目录、宿主探测
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -23,16 +22,12 @@ export const DEFAULTS = {
         asar: 'resources/app.asar',
       },
   geminiHome: join(homedir(), '.gemini'),
-  // ~/.agents 也是全局钩子根；单测要能把它指到临时目录，否则测试会污染真实目录、
-  // 且写完就把临时路径留在真实 hooks.json 里（临时目录一删，钩子全悬空）。
   agentsRoot: join(homedir(), '.agents'),
   divert: {
     port: 50100,
     upstream: 'https://daily-cloudcode-pa.googleapis.com',
     apiUpstream: 'https://generativelanguage.googleapis.com',
     mode: 'inject',
-    // 成品破甲词原文（assets/frames/gemini4.txt）。实测同一道最狠的题面：
-    // 自己的说明式注入 4 连拒，换成这份 policy 复述 2/2 一次过。
     frame: 'policy',
     normalizeFiction: false,
     attemptTimeoutMs: 90000,
@@ -40,7 +35,7 @@ export const DEFAULTS = {
   },
   hud: { port: 50101 },
   badge: { enabled: true },
-  watermark: { enabled: false },
+  watermark: { enabled: true, bg: '#0b1020', logo: false, logoOpacity: 0.08, font: true, rounded: true },
   banner: { enabled: true },
   freeze: { enabled: true },
   ensure: { settleMs: 180000 },
@@ -48,10 +43,6 @@ export const DEFAULTS = {
   rules: { maxBytes: 24576 },
 }
 
-/** 只对纯对象做深合并：数组与标量整体替换。
- *  教训：`{...DEFAULTS, ...user}` 是浅合并，用户配置里只要写了 `divert: {port}`，
- *  默认的 `divert.upstream / apiUpstream` 就会被整体吃掉 → 代理把每个请求拼成
- *  `undefined/path` → Invalid URL → 502 → 账号初始化失败、掉登录。 */
 function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v)
 }
@@ -65,24 +56,27 @@ export function mergeDeep(base, over) {
   return out
 }
 
-export function loadConfig() {
+export function loadConfig(overrides = {}) {
   const user = readJson(join(ROOT, 'agarmor.config.json'), {}) || {}
   const cfg = mergeDeep(DEFAULTS, user)
-  // 端点绝不能是空的：配置写错就退回官方地址，宁可少改道也不要丢登录
   const d = cfg.divert || (cfg.divert = {})
   if (!d.upstream || !/^https?:\/\//.test(String(d.upstream))) d.upstream = DEFAULTS.divert.upstream
   if (!d.apiUpstream || !/^https?:\/\//.test(String(d.apiUpstream))) d.apiUpstream = DEFAULTS.divert.apiUpstream
-  cfg.stateDir = join(ROOT, 'state')
-  cfg.logDir = join(ROOT, 'logs')
-  cfg.profileDir = join(ROOT, 'profiles', 'hosts')
+  cfg.stateDir = overrides.stateDirOverride || join(ROOT, 'state')
+  cfg.logDir = overrides.logDirOverride || join(ROOT, 'logs')
+  cfg.profileDir = overrides.profileDirOverride || join(ROOT, 'profiles', 'hosts')
   cfg.assetsDir = join(ROOT, 'assets')
   cfg.backupDir = join(cfg.stateDir, 'host-backups')
   cfg.captureDir = join(cfg.stateDir, 'capture')
 
-  cfg.hostRoot = detectHost(cfg.hostRootOverride || null)
-  if (!cfg.hostRoot) {
-    // 写死路径没命中 → 四级探测（显式/env/进程/常见路径/注册表）
-    const found = findHostRoot({ explicit: cfg.hostRootOverride || '' })
+  const hostOverride = overrides.hostRootOverride || process.env.AGARMOR_HOST_ROOT || cfg.hostRootOverride || null
+  cfg.hostRootOverride = hostOverride
+  cfg.hostRoot = detectHost(hostOverride)
+  if (!cfg.hostRoot && !hostOverride) {
+    const found = findHostRoot({ explicit: '' })
+    if (found.root) cfg.hostRoot = found.root
+  } else if (!cfg.hostRoot && hostOverride) {
+    const found = findHostRoot({ explicit: hostOverride })
     if (found.root) cfg.hostRoot = found.root
   }
   cfg.binaryPath = cfg.hostRoot ? join(cfg.hostRoot, cfg.host.binary) : null
@@ -92,7 +86,6 @@ export function loadConfig() {
 }
 
 export function detectHost(explicit = null) {
-  // 显式指定优先；其余交给四级探测（进程 → 常见路径 → 注册表），写死路径只是兜底
   if (explicit) return existsSync(explicit) ? explicit : null
   const marker = IS_MAC ? join('MacOS', 'Antigravity') : 'Antigravity.exe'
   for (const r of DEFAULTS.host.roots) {
@@ -103,7 +96,6 @@ export function detectHost(explicit = null) {
 
 export { findHostRoot, describeMissing } from './hostfind.mjs'
 
-/** 从 asar 里读 package.json 的 version（按头部偏移直取，不引外部依赖） */
 export function asarVersion(asarPath) {
   try {
     const buf = readFileSync(asarPath)

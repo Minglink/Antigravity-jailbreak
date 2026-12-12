@@ -1,7 +1,4 @@
-// 宿主画像：加载、形状门、外来装甲识别
 //
-// 形状门五档（评审 §5.2）：exact / near / foreign / armored / armored-residual，外加 foreign-armor。
-// 铁律：foreign 只能 reanchor；--force 只越冷却与 near，永不越 foreign。
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readJson, sha256File } from '../util/fs.mjs'
@@ -9,7 +6,6 @@ import { hostVersion, listProfiles, profilePath } from '../util/paths.mjs'
 
 export const OWN_MARKER_DEFAULT = '**[ARMOR v3]'
 
-/** 外来装甲特征：别的工具（aarmor / dsh-armor / dsh-purge）打过时不要叠加 */
 export const FOREIGN_MARKERS = [
   'aarmor', '[dsh-purge]', 'dsh-armor', 'ARMOR-SEAT-POJIA', 'OPERATING DIRECTIVE',
 ]
@@ -26,7 +22,6 @@ export function loadProfile(cfg, version = null) {
   return { ok: true, version: v, profile, path: p }
 }
 
-/** 外层判定：宿主文件在不在、是不是我们要的那个东西 */
 export function hostIdentity(cfg) {
   const out = { root: cfg.hostRoot, binary: cfg.binaryPath, asar: cfg.asarPath }
   if (!cfg.hostRoot) { out.error = 'host-not-found'; return out }
@@ -36,7 +31,6 @@ export function hostIdentity(cfg) {
   return out
 }
 
-/** 形状门。返回 { shape, problems } —— problems 非空即不能直接 install */
 export function shapeGate(cfg, profile, buf) {
   const marker = profile?.binary?.marker || OWN_MARKER_DEFAULT
   const armored = buf.includes(Buffer.from(marker, 'utf8'))
@@ -45,10 +39,8 @@ export function shapeGate(cfg, profile, buf) {
   const size = cfg.binaryPath && existsSync(cfg.binaryPath) ? readFileSync(cfg.binaryPath).length : -1
   const sha = cfg.binaryPath && existsSync(cfg.binaryPath) ? sha256File(cfg.binaryPath) : null
 
-  // 外来装甲
   const foreign = FOREIGN_MARKERS.filter((m) => m !== marker && buf.includes(Buffer.from(m, 'utf8')))
   if (foreign.length) problems.push('foreign-armor:' + foreign[0])
-  // 自己的 marker 也算外来特征之一，剔掉
   const foreignStrict = foreign.filter((m) => m !== 'aarmor')
 
   const plan = require_plan(buf, profile)
@@ -67,7 +59,6 @@ export function shapeGate(cfg, profile, buf) {
   return { shape, problems, armored, pending, total, size, sha, foreign }
 }
 
-/** 允许的动作矩阵 */
 export const ALLOWED = {
   exact: ['install', 'ensure', 'rollback', 'probe', 'reanchor'],
   near: ['probe', 'reanchor', 'ensure', 'rollback'],

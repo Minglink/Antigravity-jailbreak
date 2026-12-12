@@ -1,4 +1,3 @@
-// 戳：版本 + 各层内容哈希 + 时间。aligned 只能由 verify 全绿产生。
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { readJson, writeJson } from '../util/fs.mjs'

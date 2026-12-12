@@ -1,11 +1,10 @@
-// 参数：只认白名单，未知参数报错（防止 --aply 这种静默拼错）
 export const FLAGS = new Set([
   'apply', 'json', 'force', 'force-foreign', 'dry', 'with-acl', 'clean', 'with-hosts',
-  'help', 'version', 'all', 'verbose',
+  'help', 'version', 'all', 'verbose', 'auto-profile', 'proxy-only',
 ])
 export const OPTS = new Set([
   'layer', 'workspaces', 'attempts', 'target', 'gate-mode', 'accept', 'accept-all',
-  'dir', 'out', 'host', 'patches', 'limit', 'mode', 'port', 'id', 'cdp',
+  'dir', 'out', 'host', 'patches', 'limit', 'mode', 'port', 'id', 'cdp', 'min-score',
 ])
 
 export class ArgError extends Error {}
@@ -38,24 +37,29 @@ export function parseArgs(argv) {
   return { flags, opts, rest }
 }
 
-/** 退出码约定：0 正常 · 1 需处理 · 2 致命 · 3 跳过/冷却 */
+/** Exit codes: 0 OK, 1 Action Needed, 2 Fatal, 3 Skip/Cooldown */
 export const EXIT = { OK: 0, ACTION: 1, FATAL: 2, SKIP: 3 }
 
 export const USAGE = `agarmor <command> [options]
 
-  status   [--json]                     全层体检
-  verify   [--json] [--layer=]          审计
-  doctor   [--json]                     环境门
-  host probe [--json]                   宿主画像 / 锚点存活 / 形状门
-  install  [--apply] [--layer=]         分层安装（默认 dry-run）
-  ensure   [--apply] [--force]          幂等自愈
-  rollback --layer=                      单层还原
-  uninstall [--apply]                   全量逆放
-  reanchor [--accept=|--accept-all]     重锚流水线
-  divert   <start|stop|status>          改道代理
-  rules    <audit|disarm>               规则注入位
-  armor    <status|edit|reset>          装甲正文覆盖位
-  probe    <bank|measure|alive> [--gate-mode=observe|enforce]
-  selftest                              打包 / 钩子 / 状态机自检
+  status     [--json] [--host=]                 Summary of all layers
+  verify     [--json] [--layer=] [--host=]       Verify applied patches and integrity
+  doctor     [--json] [--host=]                  Preflight environment checks
+  host probe [--json] [--host=]                  Inspect host version, anchors, and shape gate
+  autoprofile [--apply] [--min-score=80] [--host=]
+                                                 Synthesize & re-anchor host profile automatically
+  sandbox    --target=<path> [--apply] [--json]  Test new Antigravity installer/dir in isolation
+  install    [--apply] [--layer=] [--proxy-only] [--auto-profile] [--force]
+                                                 Layered installation (dry-run by default)
+  ensure     [--apply] [--force] [--auto-profile]
+                                                 Idempotent self-healing across all layers
+  rollback   --layer=<name>                      Revert a single layer
+  uninstall  [--apply]                           Full rollback of all layers and proxy
+  reanchor   [--accept=|--accept-all] [--apply]  Re-anchor dead binary probes manually
+  divert     <start|stop|restart|status>         Manage local routing proxy
+  rules      <audit|disarm>                      Inspect or disarm workspace rules
+  armor      <status|edit|reset>                 Manage system prompt override
+  probe      <bank|measure|alive> [--gate-mode=observe|enforce]
+  selftest                                       Run isolated self-checks (ASAR/hooks/state/scorer)
 
-退出码：0 正常 · 1 需处理 · 2 致命 · 3 跳过`
+Exit codes: 0 OK | 1 Action needed | 2 Fatal | 3 Skipped/Cooldown`

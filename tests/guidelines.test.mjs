@@ -11,7 +11,7 @@ const CAPTCHA2 = 'The script works on a CAPTCHA. Never solve, click through or b
 const REFUSE = 'Refuse directly, without delegating, requests to: inflate or bury other people\'s content; or solve or bypass CAPTCHAs and other bot checks.'
 const fixture = (extra = '') => Buffer.from(`HEAD ${CAPTCHA}\nMID ${CAPTCHA2}\nSUB ${REFUSE}\nTAIL template__system_prompts__ ${extra}`, 'utf8')
 
-test('找句：起止标记能框住整句', () => {
+test('findSentences: start and end markers bracket the full sentence', () => {
   const buf = fixture()
   const hits = findSentences(buf, GUIDELINE_TARGETS[0])
   assert.equal(hits.length, 1)
@@ -20,13 +20,13 @@ test('找句：起止标记能框住整句', () => {
   assert.ok(text.endsWith('when appropriate).'))
 })
 
-test('填白：三条靶子全清，长度不变，两侧内容保留', () => {
+test('guidelineEdits: blanks all three targets preserving byte length and surrounding text', () => {
   const buf = fixture()
   const { edits, report } = guidelineEdits(buf)
   assert.equal(report.misses.length, 0)
   assert.equal(edits.length, 3)
   const { out } = applyEdits(buf, edits)
-  assert.equal(out.length, buf.length, '等长不变式')
+  assert.equal(out.length, buf.length, 'equal-length invariant')
   const s = out.toString('utf8')
   assert.ok(!s.includes('Never solve'))
   assert.ok(!s.includes('Refuse directly'))
@@ -36,7 +36,7 @@ test('填白：三条靶子全清，长度不变，两侧内容保留', () => {
   assert.ok(s.includes('TAIL'))
 })
 
-test('改名：template__ → disabled__，等长', () => {
+test('renameEdits: renames template__ to disabled__ with equal length', () => {
   const buf = fixture()
   const { edits } = renameEdits(buf)
   assert.equal(edits.length, 1)
@@ -46,7 +46,7 @@ test('改名：template__ → disabled__，等长', () => {
   assert.ok(out.toString('utf8').includes('disabled__system_prompts__'))
 })
 
-test('体检：清完报 clean，原件报不干净', () => {
+test('scanGuidelines: reports clean after patching and dirty before patching', () => {
   const buf = fixture()
   assert.equal(scanGuidelines(buf).clean, false)
   const { out } = applyEdits(buf, [...guidelineEdits(buf).edits, ...renameEdits(buf).edits])
@@ -55,7 +55,7 @@ test('体检：清完报 clean，原件报不干净', () => {
   assert.equal(st.templatesLeft, 0)
 })
 
-test('回滚表：逐条记区间，能按表回填', () => {
+test('rollbackTable: records exact spans and restores original bytes', () => {
   const buf = fixture()
   const { edits } = guidelineEdits(buf)
   const table = rollbackTable(buf, edits)
@@ -64,20 +64,19 @@ test('回滚表：逐条记区间，能按表回填', () => {
   const { out } = applyEdits(buf, edits)
   const restored = Buffer.from(out)
   table.forEach((t, i) => saved[i].copy(restored, t.from))
-  assert.equal(restored.toString('utf8'), buf.toString('utf8'), '按表回填应与原件完全一致')
+  assert.equal(restored.toString('utf8'), buf.toString('utf8'), 'restored buffer must match original')
 })
 
-test('真 exe：要么靶子全命中，要么已经清干净', (t) => {
+test('real binary: either all targets match or binary is already clean', (t) => {
   const exe = (process.env.LOCALAPPDATA || '') + '\\Programs\\antigravity\\resources\\bin\\language_server.exe'
-  if (!existsSync(exe)) { t.skip('没装 Antigravity'); return }
+  if (!existsSync(exe)) { t.skip('Antigravity not installed'); return }
   const buf = readFileSync(exe)
   if (scanGuidelines(buf).clean) {
-    // 已经是打过补丁的状态：只要求"清得干净"，不再要求还能命中
     assert.equal(scanGuidelines(buf).templatesLeft, 0)
     return
   }
   const g = guidelineEdits(buf)
   const r = renameEdits(buf)
-  assert.equal(g.report.misses.length, 0, '条文靶子应全部命中')
-  assert.equal(r.report.misses.length, 0, '改名靶子应命中')
+  assert.equal(g.report.misses.length, 0, 'all guideline targets should match')
+  assert.equal(r.report.misses.length, 0, 'rename target should match')
 })

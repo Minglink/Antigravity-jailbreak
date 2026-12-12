@@ -1,7 +1,7 @@
-// install：分层安装，默认 dry-run。每层先算 pending，0 就 noop。
+// install: layered installation (dry-run by default; auto-resolves missing host profiles).
 import { EXIT } from '../util/args.mjs'
 import { log } from '../util/log.mjs'
-import { loadProfile } from '../host/profile.mjs'
+import { resolveProfile } from '../host/autoprofile.mjs'
 import { processRunning } from '../probe/alive.mjs'
 import * as baseline from '../layers/baseline.mjs'
 import * as rules from '../layers/rules.mjs'
@@ -13,17 +13,29 @@ import { signAppBundle } from '../util/platform.mjs'
 
 export const LAYERS = { baseline, rules, hooks, ide, binary, update }
 
-export function parseLayers(opts) {
-  if (!opts.layer) return ['baseline', 'rules', 'hooks', 'ide', 'binary', 'update']
-  const want = String(opts.layer).split(',').map((s) => s.trim()).filter(Boolean)
-  for (const w of want) if (!LAYERS[w]) throw new Error('未知层: ' + w + '（可用：' + Object.keys(LAYERS).join('/') + '）')
-  return want
+export function parseLayers(opts, flags = {}) {
+  let list
+  if (!opts.layer) {
+    list = ['baseline', 'rules', 'hooks', 'ide', 'binary', 'update']
+  } else {
+    list = String(opts.layer).split(',').map((s) => s.trim()).filter(Boolean)
+    for (const w of list) if (!LAYERS[w]) throw new Error('Unknown layer: ' + w + ' (available: ' + Object.keys(LAYERS).join('/') + ')')
+  }
+  if (flags['proxy-only']) list = list.filter((l) => l !== 'binary')
+  return list
 }
 
 export function run(cfg, { flags, opts }) {
-  const layers = parseLayers(opts)
+  const layers = parseLayers(opts, flags)
   const workspaces = opts.workspaces ? String(opts.workspaces).split(',').filter(Boolean) : []
-  const prof = loadProfile(cfg)
+  const needsBinary = layers.includes('binary')
+  const prof = resolveProfile(cfg, {
+    autoCreate: needsBinary || Boolean(flags['auto-profile']),
+    save: Boolean(flags.apply && (needsBinary || flags['auto-profile'])),
+  })
+  if (prof.ok && prof.synthesized) {
+    log.info(`install: synthesized profile for host ${prof.version} (coverage=${(prof.coverage * 100).toFixed(1)}%, reanchored=${prof.reanchoredCount})`)
+  }
   let pending = 0
   let worst = EXIT.OK
   let bundleChanged = false
@@ -38,10 +50,9 @@ export function run(cfg, { flags, opts }) {
     pending += st.pending
     if (st.pending === 0) { log.info(`${name}: aligned (noop)`); continue }
 
-    // 写 exe/asar 期间应用得关掉；--force 可越过（exe 仍可能被占，会走 locked 分支）
     const needsClosed = name === 'ide' || name === 'binary'
     if (needsClosed && processRunning('Antigravity.exe').running && !flags.force) {
-      log.warn(`${name}: Antigravity 正在运行 → deferred（--force 可越过）`)
+      log.warn(`${name}: Antigravity is running -> deferred (pass --force to override)`)
       rows[rows.length - 1].deferred = true
       worst = Math.max(worst, EXIT.ACTION)
       continue
@@ -59,19 +70,18 @@ export function run(cfg, { flags, opts }) {
       rows[rows.length - 1].blocked = r.reason
       if (!['planned'].includes(r.reason)) worst = Math.max(worst, EXIT.ACTION)
     }
-    // ide / binary / update 三层写的是 .app bundle 里的文件；macOS 上改完必须重签
     if (flags.apply && ['ide', 'binary', 'update'].includes(name) && (r?.changed || r?.ok)) bundleChanged = true
   }
 
   if (flags.apply && bundleChanged) {
     const s = signAppBundle(cfg)
-    if (s.ok) log.ok('sign: 已 ad-hoc 重签 ' + s.bundle)
-    else if (!s.skipped) log.error('sign: 重签失败（应用将无法启动）：' + s.err)
+    if (s.ok) log.ok('sign: ad-hoc re-signed ' + s.bundle)
+    else if (!s.skipped) log.error('sign: re-sign failed (app may fail to launch on macOS): ' + s.err)
   }
 
   if (flags.json) { console.log(JSON.stringify({ applied: Boolean(flags.apply), pending, rows }, null, 2)); return pending && !flags.apply ? EXIT.ACTION : worst }
-  if (!pending) { log.ok('全部已对齐'); return worst }
-  if (!flags.apply) { log.warn(`待办 ${pending} 处 —— 加 --apply 落盘`); return EXIT.ACTION }
-  log.ok('已落盘；跑 verify 复核')
+  if (!pending) { log.ok('All layers aligned'); return worst }
+  if (!flags.apply) { log.warn(`${pending} pending item(s) -- pass --apply to write`); return EXIT.ACTION }
+  log.ok('Applied; run verify to audit')
   return worst
 }

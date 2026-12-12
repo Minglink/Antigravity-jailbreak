@@ -1,16 +1,12 @@
-// 出站路径：divert 往上游发请求时走哪条路。
-//
-// 事故背景（论坛 12 楼那份诊断的机制，在本仓同样成立）：
-//   asar 把 `--cloud_code_endpoint` 改指本地后，`loadCodeAssist` 这类**账号类请求**也会进本代理；
-//   而我们过去只会裸连。用户如果用 Clash TUN 并且关掉了 Windows「系统代理」（ProxyEnable=0），
-//   node 发出的裸连接不一定被 TUN 接管 → 15 秒超时 → 502 → 应用卡在 OAuth 换 token，
-//   表现为「登录无网络」。所以按"配置 → 环境变量 → 系统代理 → 裸连"依次找出口，并把结果写进日志。
+// Outbound egress resolution: explicit config -> private env -> HTTPS_PROXY -> OS system proxy -> direct.
+// Includes anti-loopback protection (self-proxy guard) and double-proxy risk warning for Antigravity 2.39+.
 import { execFileSync } from 'node:child_process'
 import { connect as netConnect } from 'node:net'
 import { connect as tlsConnect } from 'node:tls'
 import { IS_MAC } from '../util/platform.mjs'
 
 export const DIRECT = { kind: 'direct', url: '' }
+export const PRIVATE_ENV = 'AGARMOR_UPSTREAM_PROXY'
 
 export function parseProxyUrl(raw) {
   if (!raw) return null
@@ -19,7 +15,7 @@ export function parseProxyUrl(raw) {
   if (!/^[a-z]+:\/\//i.test(s)) s = 'http://' + s
   try {
     const u = new URL(s)
-    if (!/^https?:$/.test(u.protocol)) return null   // socks / PAC 暂不支持，明确返回 null 而不是瞎猜
+    if (!/^https?:$/.test(u.protocol)) return null
     if (!u.hostname || !u.port) return null
     return { kind: 'http', url: `${u.protocol}//${u.hostname}:${u.port}` }
   } catch { return null }
@@ -27,7 +23,6 @@ export function parseProxyUrl(raw) {
 
 const defaultExec = (args) => execFileSync('reg', args, { encoding: 'utf8', windowsHide: true, timeout: 3000 })
 
-/** 读「系统代理」：Windows 走注册表 Internet Settings，macOS 走 scutil --proxy。给了 run 注入就按老路解析（单测用）。 */
 export function systemProxy({ run } = {}) {
   if (!run && IS_MAC) {
     try {
@@ -61,10 +56,6 @@ export function systemProxy({ run } = {}) {
   } catch { return null }
 }
 
-/** 我们自己的私有出口变量：与用户的 HTTPS_PROXY 解耦，避免叠车 */
-export const PRIVATE_ENV = 'AGARMOR_UPSTREAM_PROXY'
-
-/** 这个代理地址是不是就打在我们自己身上（50100）—— 打在自己身上必须直连，否则环回 */
 export function isSelfProxy(p, port = 50100) {
   if (!p?.url) return false
   try {
@@ -75,7 +66,11 @@ export function isSelfProxy(p, port = 50100) {
   } catch { return false }
 }
 
-/** 显式配置 > 私有环境变量 > HTTPS_PROXY > 系统代理 > 直连（命中自己的一律降为直连） */
+function selfGuard(e, port) {
+  if (!isSelfProxy(e, port)) return e
+  return { ...DIRECT, why: e.why + ':self-loop' }
+}
+
 export function resolveEgress(cfg = {}, env = process.env, deps = {}) {
   const port = cfg.divert?.port || 50100
   const explicit = cfg.divert?.proxy
@@ -95,24 +90,17 @@ export function resolveEgress(cfg = {}, env = process.env, deps = {}) {
   return { ...DIRECT, why: 'fallback-direct' }
 }
 
-function selfGuard(e, port) {
-  if (!isSelfProxy(e, port)) return e
-  return { ...DIRECT, why: e.why + ':self-loop' }
-}
-
 export function describeEgress(e) {
   return e.kind === 'direct' ? `direct(${e.why})` : `${e.url}(${e.why})`
 }
 
-/** 这条路叠车的风险提示：2.39 起客户端自己会读系统代理，我们再跟着读就成了两段 */
 export function egressRisk(e) {
   if (e.why === 'env' || e.why === 'system') {
-    return `${e.why} 出口可能与客户端自身的系统代理叠车（2.39 起客户端会读系统代理）；不稳就设 ${PRIVATE_ENV} 或 divert.proxy=direct`
+    return `${e.why} egress may double-proxy with Antigravity 2.39+ system proxy handling; set ${PRIVATE_ENV} or divert.proxy="direct" if unstable`
   }
   return ''
 }
 
-/** 通过 HTTP 代理建到 host:port 的 TLS 隧道（CONNECT） */
 export function tunnelViaProxy(proxyUrl, host, port, timeoutMs = 20000) {
   const p = new URL(proxyUrl)
   return new Promise((resolve, reject) => {

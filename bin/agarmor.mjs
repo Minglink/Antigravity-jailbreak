@@ -5,21 +5,23 @@ import { log } from '../src/util/log.mjs'
 import { acquire, release } from '../src/state/lock.mjs'
 import { installCrashGuards } from '../src/state/crash.mjs'
 
-const MUTATING = new Set(['install', 'ensure', 'rollback', 'uninstall', 'reanchor'])
+const MUTATING = new Set(['install', 'ensure', 'rollback', 'uninstall', 'reanchor', 'sandbox'])
 
 async function main(argv) {
-  const cmd = argv[0]
-  const { flags, opts, rest } = parseArgs(argv.slice(1))
+  const first = argv[0]
+  const cmd = first && !first.startsWith('--') ? first : null
+  const { flags, opts, rest } = parseArgs(cmd ? argv.slice(1) : argv)
+  if (flags.version) { log.raw('agarmor 2.0.0'); return EXIT.OK }
   if (!cmd || flags.help) { log.raw(USAGE); return EXIT.OK }
-  if (flags.version) { log.raw('agarmor 0.1.0'); return EXIT.OK }
 
-  const cfg = loadConfig()
+  const cfg = loadConfig({ hostRootOverride: opts.host || null })
   installCrashGuards(cfg, cmd)
 
+  const needsLock = MUTATING.has(cmd) || (cmd === 'autoprofile' && flags.apply)
   let releaseLock = null
-  if (MUTATING.has(cmd)) {
+  if (needsLock) {
     const got = acquire(cfg, cmd)
-    if (!got.ok) { log.error(`另一个 agarmor 正在跑 (pid ${got.holder?.pid})`); return EXIT.FATAL }
+    if (!got.ok) { log.error(`Another agarmor instance is running (pid ${got.holder?.pid})`); return EXIT.FATAL }
     releaseLock = () => release(cfg)
   }
 
@@ -33,6 +35,8 @@ async function main(argv) {
         if (sub !== 'probe') { log.error('host <probe>'); return EXIT.FATAL }
         return (await import('../src/cli/host.mjs')).run(cfg, { flags, opts })
       }
+      case 'autoprofile': return (await import('../src/cli/autoprofile.mjs')).run(cfg, { flags, opts })
+      case 'sandbox': return (await import('../src/cli/sandbox.mjs')).run(cfg, { flags, opts, rest })
       case 'probe': return (await import('../src/cli/probe.mjs')).run(cfg, { flags, opts, rest })
       case 'selftest': return (await import('../src/cli/selftest.mjs')).runSelftest(cfg).then((r) => {
         for (const it of r.results) log.raw(`${it.ok ? 'OK  ' : 'FAIL'} ${it.name}${it.detail ? '  ' + it.detail : ''}`)
@@ -52,7 +56,7 @@ async function main(argv) {
       case 'app': return (await import('../src/cli/app.mjs')).run(cfg, { flags, opts, rest })
       case 'badge': return (await import('../src/cli/badge.mjs')).run(cfg, { flags, opts, rest })
       default:
-        log.error('未知命令: ' + cmd); log.raw(USAGE); return EXIT.FATAL
+        log.error('Unknown command: ' + cmd); log.raw(USAGE); return EXIT.FATAL
     }
   } finally { if (releaseLock) releaseLock() }
 }

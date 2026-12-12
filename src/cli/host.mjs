@@ -1,6 +1,7 @@
-// host probe：只读体检宿主画像、锚点存活、形状门结论
+// host probe: inspect host profile, anchor coverage, and shape gate (synthesizes profile in-memory if missing)
 import { readFileSync, existsSync } from 'node:fs'
-import { loadProfile, shapeGate, hostIdentity } from '../host/profile.mjs'
+import { shapeGate, hostIdentity } from '../host/profile.mjs'
+import { resolveProfile, pristineBinaryBuffer } from '../host/autoprofile.mjs'
 import { planEdits } from '../host/anchors.mjs'
 import { openAsar, readEntry } from '../host/asar/read.mjs'
 import { locateDefaultsModule, constantsOf } from '../host/asar/rewrite.mjs'
@@ -9,26 +10,33 @@ import { log } from '../util/log.mjs'
 
 export function run(cfg, { flags }) {
   const ident = hostIdentity(cfg)
-  if (!ident.root) { log.error('宿主未找到'); return EXIT.FATAL }
+  if (!ident.root) { log.error('Host directory not found'); return EXIT.FATAL }
 
-  const prof = loadProfile(cfg)
-  const out = { version: ident.version, profile: prof.ok ? prof.version : null, profileError: prof.error || null }
+  const prof = resolveProfile(cfg, { autoCreate: true, save: false })
+  const out = {
+    version: ident.version,
+    profile: prof.ok ? prof.version : null,
+    synthesized: Boolean(prof.synthesized),
+    profileError: prof.error || null,
+  }
 
   if (existsSync(cfg.binaryPath)) {
-    const buf = readFileSync(cfg.binaryPath)
-    out.binary = { size: buf.length, sha256: null }
+    const liveBuf = readFileSync(cfg.binaryPath)
+    out.binary = { size: liveBuf.length, sha256: null }
     if (prof.ok) {
-      const g = shapeGate(cfg, prof.profile, buf)
-      const plan = planEdits(buf, prof.profile)
+      const g = shapeGate(cfg, prof.profile, liveBuf)
+      const evalBuf = prof.synthesized ? (pristineBinaryBuffer(cfg, prof.profile.binary?.marker).buf || liveBuf) : liveBuf
+      const plan = planEdits(evalBuf, prof.profile)
       out.binary = {
         ...out.binary, shape: g.shape, problems: g.problems,
         armored: g.armored, covered: plan.covered, missed: plan.missed, consumed: plan.report.buckets?.consumed ?? 0,
-        entries: g.total, coverage: g.total ? plan.accomplished / g.total : 0,
+        entries: g.total, coverage: plan.total ? plan.accomplished / plan.total : 0,
         block: plan.report.block,
         overlaps: { dropped: plan.report.overlapsDropped, clipped: plan.report.overlapsClipped },
         misses: plan.report.misses,
         crossLine: prof.profile.stats?.crossLineAnchors || [],
         knownGoneInTable: prof.profile.verify?.knownGone?.length || 0,
+        reanchoredCount: prof.reanchoredCount || 0,
       }
     }
   }
@@ -46,16 +54,17 @@ export function run(cfg, { flags }) {
   if (flags.json) { console.log(JSON.stringify(out, null, 2)); return EXIT.OK }
 
   log.raw(`host        ${cfg.hostRoot}  version=${out.version}`)
-  log.raw(`profile     ${out.profile ? 'loaded ' + out.profile : 'MISSING (' + out.profileError + ')'}`)
+  log.raw(`profile     ${out.profile ? (out.synthesized ? 'synthesized ' + out.profile : 'loaded ' + out.profile) : 'MISSING (' + out.profileError + ')'}`)
   if (out.binary?.shape) {
     log.raw(`shape       ${out.binary.shape}  coverage=${(out.binary.coverage * 100).toFixed(1)}%`)
-    log.raw(`锚点        覆盖=${out.binary.covered}/${out.binary.entries}  已被前趟吃掉=${out.binary.consumed}  漏=${out.binary.missed}`)
+    log.raw(`anchors     covered=${out.binary.covered}/${out.binary.entries}  consumed=${out.binary.consumed}  missed=${out.binary.missed}`)
     log.raw(`block       ${out.binary.block?.ok ? 'fit ' + out.binary.block.span + 'B' : (out.binary.block?.why || 'none')}`)
     log.raw(`overlap     dropped=${out.binary.overlaps.dropped} clipped=${out.binary.overlaps.clipped}`)
-    log.raw(`knownGone   ${out.binary.knownGoneInTable} 条已记账（不判红）`)
-    if (out.binary.crossLine?.length) log.raw(`跨行锚      ${out.binary.crossLine.length} 条（句级会拍平）`)
+    log.raw(`knownGone   ${out.binary.knownGoneInTable} recorded (ignored in verify)`)
+    if (out.binary.reanchoredCount) log.raw(`reanchored  ${out.binary.reanchoredCount} dead anchor(s) auto-recovered`)
+    if (out.binary.crossLine?.length) log.raw(`crossLine   ${out.binary.crossLine.length}`)
     for (const m of out.binary.misses || []) log.raw(`   miss ${m}`)
-    for (const p of out.binary.problems || []) log.raw(`   ⚠ ${p}`)
+    for (const p of out.binary.problems || []) log.raw(`   warn ${p}`)
   }
   if (out.asar) log.raw(`asar        unpacked=${out.asar.unpacked} defaults=${out.asar.defaults} consts=${(out.asar.constants || []).join(' | ')}`)
   return EXIT.OK

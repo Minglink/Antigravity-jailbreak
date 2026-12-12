@@ -5,3 +5,7 @@ node_modules/
 profiles/hosts/*/profile.candidate.json
 profiles/hosts/*/profile.json.bak
 *.log
+*.bak
+*.new
+*.armor-orig
+probe-measure.jsonl

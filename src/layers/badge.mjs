@@ -1,67 +1,121 @@
-// 角标 + 背景水印：往 Electron 主进程塞一段「页面每次加载后注入 UI」的代码
-//
-// 为什么不走 CDP：宿主默认不开 9222，开还要改快捷方式。主进程的
-// web-contents-created / did-finish-load 是现成钩子，不需要外部端口。
-//
-// 抗丢失（踩过）：只挂一次 did-finish-load，SPA 重渲染或刷新就没了。
-// 现在四重时机 + 5 次轮询补插，且对"钩子注册前就已经开着的窗口"也补一遍。
+// UI badge, frosted-glass IDE theme, Comfortaa UI font, and Win10 rounded window corners (v25).
 import { readEntry } from '../host/asar/read.mjs'
-import { existsSync, readFileSync } from 'node:fs'
-import { join, dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
 
-export const MARK = '/* agarmor-badge v16 */'
+export const MARK = '/* agarmor-badge v25 */'
 export const OLD_MARKS = [
   '/* agarmor-badge v1 */', '/* agarmor-badge v2 */', '/* agarmor-badge v3 */', '/* agarmor-badge v4 */',
   '/* agarmor-badge v5 */', '/* agarmor-badge v6 */', '/* agarmor-badge v7 */', '/* agarmor-badge v8 */',
   '/* agarmor-badge v9 */', '/* agarmor-badge v10 */', '/* agarmor-badge v11 */', '/* agarmor-badge v12 */',
-  '/* agarmor-badge v13 */', '/* agarmor-badge v14 */', '/* agarmor-badge v15 */', MARK,
+  '/* agarmor-badge v13 */', '/* agarmor-badge v14 */', '/* agarmor-badge v15 */', '/* agarmor-badge v16 */',
+  '/* agarmor-badge v17 */', '/* agarmor-badge v18 */', '/* agarmor-badge v19 */', '/* agarmor-badge v20 */',
+  '/* agarmor-badge v21 */', '/* agarmor-badge v22 */', '/* agarmor-badge v23 */', '/* agarmor-badge v24 */',
+  MARK,
 ]
-export const TEXT = '无限N代'
-export const SOURCE = 'https://openorigin.link/'
+export const TEXT = 'AgArmor'
+export const SOURCE = 'https://github.com/BlackPure/AgArmor'
 export const TARGET_ENTRY = '/dist/main.js'
 export const HUB_RE = '^https:\\\\/\\\\/127\\\\.0\\\\.0\\\\.1'
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-const B64_PATH = join(HERE, '..', '..', 'assets', 'logo-neon-wm.b64')
+const SVG_WM = [
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 200" width="640" height="200">',
+  '<defs><linearGradient id="ag-g" x1="0%" y1="0%" x2="100%" y2="100%">',
+  '<stop offset="0%" stop-color="#8cb4ff"/><stop offset="56%" stop-color="#b8a4ff"/><stop offset="100%" stop-color="#f2a6c8"/>',
+  '</linearGradient></defs>',
+  '<path d="M98 38 L142 56 V96 C142 126 121 147 98 158 C75 147 54 126 54 96 V56 Z" fill="url(#ag-g)" fill-opacity="0.18" stroke="url(#ag-g)" stroke-width="5" stroke-linejoin="round"/>',
+  '<text x="174" y="122" font-family="Segoe UI, system-ui, sans-serif" font-size="70" font-weight="800" fill="url(#ag-g)" letter-spacing="1.5">AgArmor</text>',
+  '</svg>',
+].join('')
 
-/** 背景水印图（base64 webp，透明底） */
+/** Built-in vector emblem data URL (optional; disabled by default for a clean canvas). */
 export function logoSrc() {
-  if (!existsSync(B64_PATH)) return ''
-  return 'data:image/webp;base64,' + readFileSync(B64_PATH, 'utf8').trim()
+  return 'data:image/svg+xml;base64,' + Buffer.from(SVG_WM, 'utf8').toString('base64')
 }
 
-/**
- * 生成注入渲染进程的脚本。
- * watermark=false 只留角标：不插水印节点，也不把应用底色打透明
- * （打透明是为了让水印透出来，水印关掉后必须一起停，否则正文会浮在窗口底色上）。
- */
-export const badgeJs = (logoSrcUrl = '', { watermark = false } = {}) => {
-  // 水印相关的样式：水印本体 + 把应用底色打透明（后者是水印能透出来的前提）
+export function badgeOptsFrom(cfg) {
+  const w = cfg?.watermark || {}
+  return {
+    watermark: w.enabled !== false,
+    bg: typeof w.bg === 'string' && w.bg.trim() ? w.bg.trim() : '#0b1020',
+    logo: w.logo === true,
+    logoOpacity: typeof w.logoOpacity === 'number' ? w.logoOpacity : 0.08,
+    font: w.font !== false,
+    rounded: w.rounded !== false,
+    port: Number(cfg?.divert?.port || 50100),
+  }
+}
+
+export function badgeCfgSig(opts = {}) {
+  const wm = opts.watermark !== false ? 1 : 0
+  const bg = typeof opts.bg === 'string' && opts.bg.trim() ? opts.bg.trim() : '#0b1020'
+  const logo = opts.logo === true ? 1 : 0
+  const op = typeof opts.logoOpacity === 'number' ? opts.logoOpacity : 0.08
+  const font = opts.font !== false ? 1 : 0
+  const rounded = opts.rounded !== false ? 1 : 0
+  const port = Number(opts.port || 50100)
+  return `/* agarmor-badge-cfg:wm=${wm};bg=${bg};logo=${logo};op=${op};font=${font};rnd=${rounded};port=${port} */`
+}
+
+export const badgeJs = (logoSrcUrl = '', {
+  watermark = true, bg = '#0b1020', logo = false, logoOpacity = 0.08, font = true, rounded = true, port = 50100,
+} = {}) => {
+  const bgHex = typeof bg === 'string' && bg.trim() ? bg.trim() : '#0b1020'
+  const showLogo = Boolean(watermark && logo && logoSrcUrl)
+  const fontPort = Number(port || 50100)
+  const fontCss = font
+    ? [
+      `@font-face{font-family:'AgArmor Comfortaa';font-style:normal;font-weight:400;font-display:swap;src:local('Comfortaa'),url('http://127.0.0.1:${fontPort}/__agarmor_font/Comfortaa-Regular.ttf') format('truetype')}`,
+      `@font-face{font-family:'AgArmor Comfortaa';font-style:normal;font-weight:500;font-display:swap;src:local('Comfortaa Medium'),local('Comfortaa'),url('http://127.0.0.1:${fontPort}/__agarmor_font/Comfortaa-SemiBold.ttf') format('truetype')}`,
+      `@font-face{font-family:'AgArmor Comfortaa';font-style:normal;font-weight:600;font-display:swap;src:local('Comfortaa SemiBold'),local('Comfortaa'),url('http://127.0.0.1:${fontPort}/__agarmor_font/Comfortaa-SemiBold.ttf') format('truetype')}`,
+      `@font-face{font-family:'AgArmor Comfortaa';font-style:normal;font-weight:700;font-display:swap;src:local('Comfortaa Bold'),local('Comfortaa'),url('http://127.0.0.1:${fontPort}/__agarmor_font/Comfortaa-Bold.ttf') format('truetype')}`,
+      `:root,html{--font-sans:'AgArmor Comfortaa','Comfortaa',system-ui,"Segoe UI",sans-serif!important;--font-ui:'AgArmor Comfortaa','Comfortaa',system-ui,"Segoe UI",sans-serif!important;--font-body:'AgArmor Comfortaa','Comfortaa',system-ui,"Segoe UI",sans-serif!important;--font-display:'AgArmor Comfortaa','Comfortaa',system-ui,"Segoe UI",sans-serif!important}`,
+      `html,body,button,input,textarea,select,[data-lexical-editor],#agarmor-badge{font-family:'AgArmor Comfortaa','Comfortaa',system-ui,"Segoe UI",sans-serif!important}`,
+      `code,pre,kbd,samp,code *,pre *,.monaco-editor,.monaco-editor *,.xterm,.xterm *,.cm-editor,.cm-editor *,[class*="font-mono"],[class*="monospace"],[data-code-block],[data-code-block] *{font-family:var(--font-mono,"Cascadia Code","JetBrains Mono",Consolas,ui-monospace,SFMono-Regular,Menlo,monospace)!important}`,
+    ].join('')
+    : ''
   const wmCss = watermark
     ? [
-      /* 背景水印：用原图 logo，整窗居中；放到内容背后（z=-1），应用自己的白底被打透明后就能透出来 */
+      ':root,html{',
+      `--background:${bgHex}!important;--content:#0d1326!important;--foreground:#edf3ff!important;`,
+      '--primary:#93b7ff!important;--primary-foreground:#090e1c!important;--link:#9bc0ff!important;',
+      '--secondary:rgba(147,183,255,.11)!important;--secondary-foreground:#c4d5f7!important;',
+      '--muted:rgba(147,183,255,.065)!important;--muted-foreground:#849bc7!important;--placeholder:#6277a3!important;',
+      '--sidebar:rgba(12,18,36,.88)!important;--sidebar-secondary:rgba(147,183,255,.13)!important;--sidebar-muted:rgba(147,183,255,.06)!important;',
+      '--shell:#090e1c!important;--card:rgba(18,27,52,.72)!important;--card-border:rgba(147,183,255,.22)!important;',
+      '--border:rgba(147,183,255,.14)!important;--glass:rgba(18,27,52,.66)!important;',
+      '--glass-border:rgba(147,183,255,.28)!important;--glass-highlight:rgba(255,255,255,.14)!important;',
+      '--onyx-frame:rgba(13,20,39,.82)!important;--onyx-well:rgba(10,15,30,.76)!important;',
+      '--onyx-raised:rgba(21,31,60,.76)!important;--onyx-selected:rgba(125,166,255,.22)!important;--onyx-key:rgba(147,183,255,.18)!important;',
+      '--home-glow:radial-gradient(circle at 50% 35%,rgba(125,166,255,.18),rgba(174,154,255,.10) 45%,transparent 72%)!important;',
+      '--editor-selection-background:rgba(147,183,255,.30)!important;',
+      `background:${bgHex}!important;color-scheme:dark!important}`,
+      `body{background:${bgHex}!important}`,
+      'body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;',
+      'background:radial-gradient(620px circle at 14% 12%,rgba(125,166,255,.13),transparent 60%),',
+      'radial-gradient(560px circle at 88% 82%,rgba(242,166,200,.10),transparent 62%),',
+      'radial-gradient(520px circle at 58% 22%,rgba(174,154,255,.09),transparent 60%)}',
+      '.surface-composer{background:linear-gradient(135deg,rgba(147,183,255,.34),rgba(174,154,255,.22),rgba(242,166,200,.28))!important;',
+      'box-shadow:0 8px 32px rgba(4,8,20,.45)!important}',
+      '.surface-composer-card{background:rgba(15,22,42,.80)!important;',
+      'backdrop-filter:blur(18px) saturate(145%)!important;-webkit-backdrop-filter:blur(18px) saturate(145%)!important;',
+      'box-shadow:inset 0 1px 0 rgba(255,255,255,.13)!important}',
+      '.surface-glass{background:rgba(16,24,46,.74)!important;',
+      'backdrop-filter:blur(16px) saturate(140%)!important;-webkit-backdrop-filter:blur(16px) saturate(140%)!important;',
+      'border-color:rgba(147,183,255,.24)!important}',
       '#agarmor-watermark{position:fixed;left:0;top:0;display:flex;align-items:center;justify-content:center;',
-      'pointer-events:none;z-index:-1;user-select:none;transition:none;overflow:hidden}',
-      '#agarmor-watermark img{width:auto;max-width:100%;max-height:100%;height:auto;',
-      'opacity:.8;image-rendering:-webkit-optimize-contrast}',
-      '#agarmor-watermark span{white-space:nowrap;font-family:system-ui,"Segoe UI","Microsoft YaHei",sans-serif;',
-      'font-weight:900;font-style:italic;color:#3CFF2E;opacity:.7;',
-      'text-shadow:0 0 22px rgba(60,255,46,.75),0 0 60px rgba(60,255,46,.45)}',
-      /* 隐藏应用自带的白底 / 面板底色，让 logo 成为背景 */
-      'html,body{background:transparent!important}',
-      '.agy-home{background:transparent!important}',
-      /* 顺手把应用自带的那个灰色 A 标记收掉，背景只留我们的 logo */
-      'svg.home-greeting-mark{display:none!important}',
+      'pointer-events:none;z-index:4;user-select:none;transition:none;overflow:hidden;mix-blend-mode:screen}',
+      '#agarmor-watermark img{width:min(420px,42vw);max-width:100%;max-height:100%;height:auto;',
+      `opacity:${logoOpacity};image-rendering:auto}`,
     ].join('')
     : ''
 
   return `(() => {
-  const V = 23
+  const V = 31
   const WM = ${watermark ? 'true' : 'false'}
-  const LOGO = ${JSON.stringify(watermark ? logoSrcUrl : '')}
+  const RND = ${rounded ? 'true' : 'false'}
+  const LOGO_ON = ${showLogo ? 'true' : 'false'}
+  const LOGO = ${JSON.stringify(showLogo ? logoSrcUrl : '')}
+  const REPO_URL = ${JSON.stringify(SOURCE)}
 
-  // 样式与水印放在版本守卫之前：样式升级必须能打进已有的 style 节点
   const ensureStyles = () => {
     try {
       let st = document.getElementById('agarmor-badge-style')
@@ -71,153 +125,122 @@ export const badgeJs = (logoSrcUrl = '', { watermark = false } = {}) => {
         document.documentElement.appendChild(st)
       }
       st.textContent = [
-        /* 角标：白底 + 绿字，单一色调，不用荧光 */
-        '#agarmor-badge{display:inline-flex;align-items:center;gap:6px;padding:5px 13px;border-radius:999px;',
-        'background:#ffffff;color:#12b76a;border:1px solid rgba(18,183,106,.55);',
-        'font:700 13px/1.5 system-ui,"Segoe UI",sans-serif;letter-spacing:.6px;cursor:pointer;user-select:none;',
-        'box-shadow:0 2px 10px rgba(0,0,0,.16);transition:transform .16s ease,box-shadow .16s ease}',
-        '#agarmor-badge:hover{transform:translateY(-1px);box-shadow:0 4px 16px rgba(18,183,106,.35)}',
-        '#agarmor-badge .ag-dot{width:6px;height:6px;border-radius:50%;background:#12b76a}',
-        ${JSON.stringify(wmCss)}
+        '#agarmor-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 11px;border-radius:999px;',
+        'background:rgba(15,23,44,.82);backdrop-filter:blur(14px) saturate(140%);-webkit-backdrop-filter:blur(14px) saturate(140%);',
+        'color:#ecf2ff;border:1px solid rgba(147,183,255,.36);',
+        'font:700 11.5px/1.4 system-ui,"Segoe UI",sans-serif;letter-spacing:.4px;cursor:pointer;user-select:none;',
+        'box-shadow:0 3px 12px rgba(4,8,20,.38),inset 0 1px 0 rgba(255,255,255,.15);',
+        'transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease}',
+        '#agarmor-badge:hover{transform:translateY(-1px);border-color:rgba(194,180,255,.68);',
+        'box-shadow:0 4px 16px rgba(125,166,255,.28),inset 0 1px 0 rgba(255,255,255,.22)}',
+        '#agarmor-badge .ag-dot{width:6px;height:6px;border-radius:50%;',
+        'background:linear-gradient(135deg,#7da6ff,#ae9aff,#f2a6c8);box-shadow:0 0 7px rgba(147,183,255,.85)}',
+        '#agarmor-win-frame{position:fixed;inset:var(--ag-frame-top,0px) 0 0 0;pointer-events:none;z-index:2147483000;border-radius:16px;',
+        'border:1px solid rgba(72,96,152,.28);box-shadow:none}',
+        ${JSON.stringify(wmCss)},
+        ${JSON.stringify(fontCss)}
       ].join('')
     } catch (e) {}
   }
+
+  const ensureWinFrame = () => {
+    try {
+      let f = document.getElementById('agarmor-win-frame')
+      const maxed = Math.abs(window.outerWidth - screen.availWidth) <= 6 && Math.abs(window.outerHeight - screen.availHeight) <= 6
+      if (!RND || maxed) { if (f) f.remove(); return }
+      if (!f) {
+        f = document.createElement('div')
+        f.id = 'agarmor-win-frame'
+        document.documentElement.appendChild(f)
+      }
+    } catch (e) {}
+  }
+
   const ensureWatermark = () => {
-    if (!WM) {
-      try {
-        const old = document.getElementById('agarmor-watermark')
-        if (old) old.remove()
-      } catch (e) {}
-      return
-    }
     try {
       let w = document.getElementById('agarmor-watermark')
+      if (!WM || !LOGO_ON) { if (w) w.remove(); return }
       if (!w) {
         w = document.createElement('div')
         w.id = 'agarmor-watermark'
         document.documentElement.appendChild(w)
       }
-      // 版本不符 / 节点类型不对（上一版可能留了 span 或 img）→ 整个重建
-      const wantImg = Boolean(LOGO)
       const first = w.firstElementChild
-      const ok = w.dataset.v === String(V) && first && ((wantImg && first.tagName === 'IMG') || (!wantImg && first.tagName === 'SPAN'))
-      if (ok) return
+      if (w.dataset.v === String(V) && first && first.tagName === 'IMG') return
       w.textContent = ''
-      if (wantImg) {
-        const img = document.createElement('img')
-        img.src = LOGO
-        img.alt = ''
-        img.draggable = false
-        w.appendChild(img)
-      } else {
-        const s = document.createElement('span')
-        s.textContent = '${TEXT}'
-        w.appendChild(s)
-      }
+      const img = document.createElement('img')
+      img.src = LOGO
+      img.alt = ''
+      img.draggable = false
+      w.appendChild(img)
       w.dataset.v = String(V)
     } catch (e) {}
   }
   ensureStyles()
   ensureWatermark()
+  ensureWinFrame()
+
+  const oldOv = document.getElementById('agarmor-helper-overlay')
+  if (oldOv) oldOv.remove()
 
   const EXIST = document.getElementById('agarmor-badge')
   if (EXIST && window.__agarmorBadgeV === V) return false
   const d = EXIST || document.createElement('div')
   d.id = 'agarmor-badge'
   d.innerHTML = '<span class="ag-dot"></span><span>${TEXT}</span>'
-  d.title = '项目来源 O站 ${SOURCE} · AI 技术研究开源论坛'
+  d.title = 'AgArmor · Open GitHub Repository'
   Object.assign(d.style, {
     position: 'fixed', left: '0px', top: '0px', right: 'auto', bottom: 'auto', zIndex: '2147483001',
   })
-  d.onclick = () => { try { window.open(${JSON.stringify(SOURCE)}, '_blank') } catch (e) {} }
-  // 挂在 documentElement 而不是 body：SPA 首屏会把 body 的子节点整片换掉
+  d.onclick = () => { try { window.open(REPO_URL, '_blank') } catch (e) {} }
   if (!d.isConnected) document.documentElement.appendChild(d)
   window.__agarmorBadgeV = V
   try { d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: 'ease-out' }) } catch (e) {}
 
-  // 找输入框：contenteditable / textarea / role=textbox，取视口下半部、靠中间、面积最大的那个
-  const findAnchor = () => {
-    const sel = '[contenteditable="true"], textarea, [role="textbox"]'
-    let best = null, bestArea = 0
-    const cx = innerWidth / 2
-    for (const el of document.querySelectorAll(sel)) {
+  const findSettingsAnchor = () => {
+    for (const el of document.querySelectorAll('button, a, [role="button"]')) {
+      const t = (el.textContent || '').trim()
+      if (!/^settings$/i.test(t)) continue
       const r = el.getBoundingClientRect()
-      if (r.width < 40 || r.height < 8) continue
-      if (r.top < innerHeight * 0.45) continue
-      if (Math.abs(r.left + r.width / 2 - cx) > innerWidth * 0.35) continue
-      const a = r.width * r.height
-      if (a > bestArea) { bestArea = a; best = el }
+      if (r.width >= 60 && r.height >= 18 && r.top > innerHeight * 0.55 && r.left < innerWidth * 0.45) return r
     }
-    if (!best) return null
-    let card = best, guard = 0
-    while (card.parentElement && guard++ < 4) {
-      const pr = card.parentElement.getBoundingClientRect()
-      if (pr.width > card.getBoundingClientRect().width * 1.05) card = card.parentElement
-      else break
-    }
-    return card
-  }
-
-  // 把应用自带的整屏底色打透明（只动近乎满屏的元素，卡片和小面板不碰）
-  const hideAppBackground = () => {
-    if (!WM) return
-    try {
-      const vw = innerWidth, vh = innerHeight
-      const mine = document.getElementById('agarmor-watermark')
-      // 多跑几趟：把一层打透明，下一层才会露出来
-      for (let pass = 0; pass < 3; pass++) {
-        for (const el of document.querySelectorAll('body, body *')) {
-          if (el === mine || (mine && mine.contains(el))) continue
-          if (el.dataset.agarmorBg === '1') continue
-          const r = el.getBoundingClientRect()
-          if (r.width < vw * 0.7 || r.height < vh * 0.7) continue
-          const cs = getComputedStyle(el)
-          const bg = cs.backgroundColor
-          if (bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent') continue
-          el.style.setProperty('background-color', 'transparent', 'important')
-          el.style.setProperty('background-image', 'none', 'important')
-          el.dataset.agarmorBg = '1'
-        }
-      }
-      if (document.documentElement) document.documentElement.style.setProperty('background-color', 'transparent', 'important')
-    } catch (e) {}
+    return null
   }
 
   const place = () => {
-    if (!d.isConnected) document.documentElement.appendChild(d) // 被 SPA 清掉就补回
+    if (!d.isConnected) document.documentElement.appendChild(d)
     ensureWatermark()
-    hideAppBackground()
-
-    // 水印按**窗口**居中（背景居中就是整窗正中，不跟着侧栏/输入框跑）
-    if (WM) {
-      const wm = document.getElementById('agarmor-watermark')
-      const span = wm && wm.firstElementChild
-      if (wm && span) {
-        wm.style.left = '0px'
-        wm.style.top = '0px'
-        wm.style.width = innerWidth + 'px'
-        wm.style.height = innerHeight + 'px'
-        const size = Math.max(56, Math.min(innerWidth * 0.20, innerHeight * 0.36))
-        span.style.fontSize = Math.round(size) + 'px'
-      }
-    }
+    ensureWinFrame()
 
     const br = d.getBoundingClientRect()
-    const bw = br.width || 72, bh = br.height || 24
-    const a = findAnchor()
+    const bw = br.width || 84, bh = br.height || 24
+    const sr = findSettingsAnchor()
     let left, top
-    if (a) {
-      const r = a.getBoundingClientRect()
-      left = r.left + r.width / 2 - bw / 2
-      top = r.top - bh - 8
+    if (sr && sr.width >= bw + 92) {
+      left = sr.right - bw - 4
+      top = sr.top + (sr.height - bh) / 2
+    } else if (sr) {
+      left = sr.right + 8
+      top = sr.top + (sr.height - bh) / 2
     } else {
-      left = innerWidth / 2 - bw / 2
-      top = innerHeight - bh - 60
+      left = 12
+      top = innerHeight - bh - 12
     }
     left = Math.max(6, Math.min(left, innerWidth - bw - 6))
     top = Math.max(6, Math.min(top, innerHeight - bh - 6))
     d.style.left = Math.round(left) + 'px'
     d.style.top = Math.round(top) + 'px'
+
+    if (WM && LOGO_ON) {
+      const wm = document.getElementById('agarmor-watermark')
+      if (wm) {
+        const sideW = sr ? Math.round(sr.right + 8) : 0
+        wm.style.left = sideW + 'px'
+        wm.style.top = '0px'
+        wm.style.width = Math.max(200, innerWidth - sideW) + 'px'
+        wm.style.height = Math.round(innerHeight * 0.85) + 'px'
+      }
+    }
   }
 
   place()
@@ -236,33 +259,75 @@ export const badgeJs = (logoSrcUrl = '', { watermark = false } = {}) => {
 })()`
 }
 
-/** 兼容旧调用（默认只留角标，不插背景水印） */
-export const BADGE_JS = badgeJs('', { watermark: false })
+export const BADGE_JS = badgeJs(logoSrc())
 
-/** 按配置生成：divert/badge 走同一份 config，水印默认关闭（显式 watermark.enabled === true 才开） */
-export const badgeJsFor = (cfg) => {
-  const wm = cfg?.watermark?.enabled === true
-  return badgeJs(wm ? logoSrc() : '', { watermark: wm })
-}
+export const badgeJsFor = (cfg) => badgeJs(logoSrc(), badgeOptsFrom(cfg))
 
-/** 主进程侧：四重时机 + 轮询补插 + 处理已存在的窗口 */
 export function badgeBlock(opts = {}) {
-  const wm = opts?.watermark === true
-  const js = JSON.stringify(badgeJs(wm ? logoSrc() : '', { ...opts, watermark: wm }))
+  const js = JSON.stringify(badgeJs(logoSrc(), opts))
   const re = "/^https:\\/\\/127\\.0\\.0\\.1/"
+  const fontOrigin = 'http://127.0.0.1:' + Number(opts.port || 50100)
+  const allowFont = opts.font !== false
+  const allowRounded = opts.rounded !== false
   return [
     MARK,
+    badgeCfgSig(opts),
     'try {',
-    "  const { app: _agApp, webContents: _agWcApi } = require('electron')",
+    "  const { app: _agApp, webContents: _agWcApi, session: _agSession, BaseWindow: _agBaseWin, BrowserWindow: _agBrowserWin } = require('electron')",
     '  const _agDbg = (m) => { try { require("fs").appendFileSync(process.env.AGARMOR_BADGE_DEBUG || require("path").join(require("os").tmpdir(), "agarmor-badge.log"), Date.now() + " " + m + "\\n") } catch (e) {} }',
+    allowRounded
+      ? [
+        '  const _agWinSeen = new WeakSet()',
+        '  const _agIsWin10 = process.platform === "win32" && Number(String(require("os").release() || "0").split(".")[2] || 0) < 22000',
+        '  const _agApplyRound = (_w) => {',
+        '    try {',
+        '      if (!_agIsWin10 || !_w || (_w.isDestroyed && _w.isDestroyed()) || typeof _w.setShape !== "function") return',
+        '      const sz = _w.getSize && _w.getSize()',
+        '      if (!sz || sz[0] < 420 || sz[1] < 260) return',
+        '      if ((_w.isMaximized && _w.isMaximized()) || (_w.isFullScreen && _w.isFullScreen())) { _w.setShape([]); return }',
+        '      const w = sz[0], h = sz[1], topClip = 1, r = Math.min(16, Math.floor(Math.min(w, h - topClip) / 6))',
+        '      const rects = []',
+        '      for (let y = 0; y < r; y++) {',
+        '        const dy = r - y - 0.5',
+        '        const dx = Math.max(0, Math.ceil(r - Math.sqrt(Math.max(0, r * r - dy * dy))))',
+        '        rects.push({ x: dx, y: topClip + y, width: Math.max(1, w - dx * 2), height: 1 })',
+        '      }',
+        '      rects.push({ x: 0, y: topClip + r, width: w, height: Math.max(1, h - topClip - r * 2) })',
+        '      for (let y = 0; y < r; y++) {',
+        '        const dy = y + 0.5',
+        '        const dx = Math.max(0, Math.ceil(r - Math.sqrt(Math.max(0, r * r - dy * dy))))',
+        '        rects.push({ x: dx, y: h - r + y, width: Math.max(1, w - dx * 2), height: 1 })',
+        '      }',
+        '      _w.setShape(rects)',
+        '    } catch (e) {}',
+        '  }',
+        '  const _agWatchWin = (_w) => {',
+        '    try {',
+        '      if (!_agIsWin10 || !_w || _agWinSeen.has(_w) || (_w.isDestroyed && _w.isDestroyed())) return',
+        '      _agWinSeen.add(_w)',
+        '      for (const ev of ["ready-to-show", "show", "resize", "resized", "maximize", "unmaximize", "restore", "enter-full-screen", "leave-full-screen"]) {',
+        '        _w.on && _w.on(ev, () => _agApplyRound(_w))',
+        '      }',
+        '      _agApplyRound(_w)',
+        '    } catch (e) {}',
+        '  }',
+        '  const _agScanWins = () => {',
+        '    try {',
+        '      const wins = (_agBaseWin && _agBaseWin.getAllWindows ? _agBaseWin.getAllWindows() : (_agBrowserWin && _agBrowserWin.getAllWindows ? _agBrowserWin.getAllWindows() : []))',
+        '      for (const w of wins) _agWatchWin(w)',
+        '    } catch (e) {}',
+        '  }',
+      ].join('\n')
+      : '',
     '  const _agPut = (_wc) => {',
     '    _agDbg("put called")',
     '    if (!_wc || (_wc.isDestroyed && _wc.isDestroyed())) { _agDbg("skip destroyed"); return }',
+    allowRounded ? '    _agScanWins()' : '',
     '    const u = (_wc.getURL && _wc.getURL()) || ""',
     '    _agDbg("url=" + u.slice(0, 60))',
     '    if (!' + re + '.test(u)) { _agDbg("skip url"); return }',
     '    _agDbg("injecting")',
-    '    const run = () => { try { _wc.executeJavaScript(' + js + ').then(() => _agDbg("resolved")).catch((e) => _agDbg("rejected " + (e && e.message))) } catch (e) { _agDbg("throw " + e.message) } }',
+    '    const run = () => { try { _wc.executeJavaScript(' + (allowRounded ? '(_agIsWin10 ? "document.documentElement.style.setProperty(\'--ag-frame-top\',\'1px\');" : "") + ' : '') + js + ').then(() => _agDbg("resolved")).catch((e) => _agDbg("rejected " + (e && e.message))) } catch (e) { _agDbg("throw " + e.message) } }',
     '    run()',
     '    let n = 0',
     '    const t = setInterval(() => { n++; run(); if (n >= 5) clearInterval(t) }, 1500)',
@@ -270,24 +335,30 @@ export function badgeBlock(opts = {}) {
     '  }',
     '  _agApp.on("web-contents-created", (_e, _wc) => {',
     '    _agDbg("hook fired")',
+    allowRounded ? '    _agScanWins()' : '',
     '    for (const ev of ["dom-ready", "did-finish-load", "did-navigate", "did-frame-finish-load"]) {',
     '      _wc.on(ev, () => _agPut(_wc))',
     '    }',
     '  })',
+    allowRounded ? '  _agApp.on("browser-window-created", (_e, _w) => _agWatchWin(_w))' : '',
     '  _agApp.whenReady().then(() => {',
+    allowRounded ? '    _agScanWins()' : '',
+    allowFont
+      ? '    try { if (_agSession && _agSession.defaultSession && !global.__agarmorFontCsp) { global.__agarmorFontCsp = true; _agSession.defaultSession.webRequest.onHeadersReceived((d, cb) => { try { const h = d.responseHeaders || {}; for (const k of Object.keys(h)) { if (k.toLowerCase() === "content-security-policy") { h[k] = [].concat(h[k]).map((v) => /font-src/i.test(v) ? v.replace(/font-src([^;]*)/i, "font-src$1 ' + fontOrigin + '") : (v + "; font-src \'self\' data: ' + fontOrigin + '")); } } cb({ responseHeaders: h }); } catch { cb({ cancel: false }); } }); } } catch (e) {}'
+      : '',
     '    for (const wc of _agWcApi.getAllWebContents()) _agPut(wc)',
     '  }).catch(() => {})',
     "} catch (e) { console.error('[agarmor-badge]', e && e.message) }",
     '',
-  ].join('\n')
+  ].filter((line) => line !== '').join('\n')
 }
 
-/** 幂等注入：已是当前版就 noop；旧版先切尾巴再追加新版 */
 export function injectBadge(asar, mainPath = TARGET_ENTRY, opts = {}) {
   const src = readEntry(asar, mainPath)
   if (!src) return { ok: false, why: 'main-missing' }
   const text = src.toString('utf8')
-  if (text.includes(MARK)) return { ok: true, changed: false, path: mainPath }
+  const sig = badgeCfgSig(opts)
+  if (text.includes(MARK) && text.includes(sig)) return { ok: true, changed: false, path: mainPath }
 
   let base = text
   for (const old of OLD_MARKS) {
