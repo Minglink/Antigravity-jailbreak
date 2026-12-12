@@ -37,6 +37,7 @@ export const DEFAULTS = {
   badge: { enabled: true },
   watermark: { enabled: true, bg: '#0b1020', logo: false, logoOpacity: 0.08, font: true, rounded: true },
   banner: { enabled: true },
+  steps: { disableNative: true, analogue: true },
   freeze: { enabled: true },
   ensure: { settleMs: 180000 },
   hook: { stopBudget: 3 },

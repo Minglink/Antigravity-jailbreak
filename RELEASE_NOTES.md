@@ -1,15 +1,19 @@
-# AgArmor v2.0.0
+# AgArmor v2.1.0
 
-Frosted-glass compatibility, routing, and hook engine for **Antigravity** (**Windows 10/11** & **macOS**, Antigravity `2.34.0`–`2.39.0+`, Node.js 20+), maintained as an open-source fork of **[Minglink/Antigravity-jailbreak](https://github.com/Minglink/Antigravity-jailbreak)**.
+Frosted-glass compatibility, routing, hook, and Safe Steps engine for **Antigravity** (**Windows 10/11** & **macOS**, Antigravity `2.34.0`–`2.39.0+`, Node.js 20+), maintained as an open-source fork of **[Minglink/Antigravity-jailbreak](https://github.com/Minglink/Antigravity-jailbreak)**.
+
+## What's New in v2.1.0
+
+- **Safe Steps Analogue (`steps.disableNative` + `steps.analogue`)**: Removes Antigravity's native `update_steps` tool upstream (avoiding mid-stream aborts on sensitive step titles) and replaces it with a 100% local, freely draggable frosted-glass progress card (`127.0.0.1:50100/__agarmor_steps`) synced across hooks and SSE milestones, with an option toggle right inside `AgArmor.exe`.
+- **Pixel-Aligned Win10 Rounded Corners & Full 8-Direction Resize (`badge v28`)**: Smooth 16px rounded window corners on Windows 10 with zero top border glare and complete 8-direction edge/corner resizing.
+- **Markdown & Filename Integrity Fix (`tame.mjs`)**: Removed the experimental layout decoder (`fixRuLayout`) so markdown backticks, links, filenames, and apostrophes stay 100% untouched while keeping URL- and punctuation-safe EN/RU normalization.
+- **Built-in AGPatch v3.0.0 (`IDE + CLI`)**: Dedicated **AGPatch · Region** button, live status chip (`IDE 2/2 · CLI 5/5`), and one-click `.orig` rollback (`↺`) compiled directly from `tools/agpatch/`.
 
 ## Highlights
 
-- **Standalone Frosted-Glass Control Center (`AgArmor.exe`) + Built-in AGPatch v3.0.0**: True rounded frosted-glass WPF menu for Windows 10/11 with embedded `Comfortaa` typography, smooth toggle/tab/drawer animations, collapsible `(?)` option hints, human-readable **Activity** timeline with optional raw technical log toggle, live IDE/Node/Proxy/AGPatch chips, instant **EN | RU** switcher, dedicated **AGPatch · Region** button + one-click `.orig` restore (`↺`) for both **Antigravity Desktop IDE** (`language_server.exe`, 2 sites) and **Antigravity CLI** (`agy.exe`, 5 sites) via `gopclntab` → `aob`, and one-click **Install / Update / Verify / Restart Proxy / Uninstall**.
-- **Antigravity 2.39.0 Support + Upstream v3.0.0 Defenses**: Verified 126-anchor `2.39.0` host profile merged into `autoprofile`, 3-state hook liveness checks (`verify --layer=hooks`), `AGARMOR_UPSTREAM_PROXY` & self-loop egress guard, BYOK detector, safe `PreToolUse` command shaping, cascade-safe `postinvocation-heal`, non-blocking `STREAM-END` telemetry (`dumpThoughts`), and URL-safe EN/RU normalization.
+- **Standalone Frosted-Glass Control Center (`AgArmor.exe`)**: Rounded frosted-glass WPF menu for Windows 10/11 with embedded `Comfortaa` typography, smooth animations, collapsible `(?)` hints, human-readable **Activity** feed, live IDE/Node/Proxy/AGPatch chips, instant **EN | RU** switcher, and one-click **Install / Update / Verify / Restart Proxy / Uninstall**.
+- **Antigravity 2.39.0 Support + Upstream v3.0.0 Defenses**: Verified 126-anchor `2.39.0` profile merged into `autoprofile`, 3-state hook liveness (`verify --layer=hooks`), `AGARMOR_UPSTREAM_PROXY` & anti-loopback egress guard, BYOK detector, non-blocking `STREAM-END` telemetry (`dumpThoughts`), and cascade-safe `postinvocation-heal`.
 - **Cross-Platform macOS (`darwin`) Port**: Integrated Oyetomi's macOS port (`ElectronAsarIntegrity` sync, Mach-O ad-hoc signing, `launchd` proxy, `scripts/mac/*.sh`, and `docs/05-macos.md`).
-- **Clean Sidebar Conversation Titles (`divert.mjs`)**: Internal conversation-title and short utility RPCs pass through cleanly (`AUX-PASS`) so sidebar thread names stay readable.
-- **Frosted Midnight IDE Theme, Rounded Corners, Comfortaa UI Font & Sidebar Pill (`badge v25`)**: Matches Antigravity's native tokens and `.surface-composer` blur to the midnight glass palette, rounds Antigravity's window corners on Windows 10 (`BaseWindow.setShape` clipping Win10's 1px white top border + dark subtle inner border), applies embedded **`Comfortaa`** typography to the Antigravity UI/chat (keeping code blocks and editors monospace), and docks a compact **`• AgArmor`** status pill next to **Settings**.
-- **Zero-Risk Upgrade Sandbox (`launchers/Safe-Upgrade.cmd`) & Proxy-Only Safe Mode (`--proxy-only`)**: Test new Antigravity installers in an isolated staging folder before modifying your live install, or run L0–L4 cleanly without touching `language_server.exe`.
 
 ## Credits
 
@@ -19,7 +23,7 @@ Built on the foundational work of **[Minglink](https://github.com/Minglink/Antig
 
 | File | Description |
 |---|---|
-| **`AgArmor.exe`** | Standalone frosted-glass Windows control center & installer (self-contained, one click) |
+| **`AgArmor.exe`** | Standalone frosted-glass Windows control center, installer & built-in AGPatch v3.0.0 |
 | **`SHA256SUMS.txt`** | SHA-256 verification checksum for `AgArmor.exe` |
 
 ## Quick Start

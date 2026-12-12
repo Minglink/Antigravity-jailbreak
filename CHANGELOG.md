@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.1.0 (2026-12-12)
+
+- **Safe Steps Analogue (`src/layers/steps.mjs`, `divert.mjs`, `badge.mjs`, `assets/hooks/`)**: Strips Antigravity's native `update_steps` tool declaration upstream (preventing mid-stream aborts on flagged keywords) while preserving signed historical turns, and renders a 100% local, freely draggable frosted-glass progress card docked top-right (`127.0.0.1:50100/__agarmor_steps`, up to 200 steps, auto-scroll, completion linger & instant reset on new prompt). Exposed as a dedicated toggle in `AgArmor.exe` (`steps.disableNative` + `steps.analogue`).
+- **Pixel-Aligned Win10 Rounded Corners & 8-Direction Resize (`src/layers/badge.mjs` `v28`)**: Upgrades Windows 10 `BaseWindow.setShape` clipping with full 8-direction edge/corner resizing handles (`n/s/w/e/nw/ne/sw/se`) and zero white border glare.
+- **Reframing Integrity Fix (`src/layers/tame.mjs`)**: Removed `fixRuLayout` so markdown backticks, links, filenames, and apostrophes inside Russian conversations are never altered; URL and punctuation protection retained and covered by regression tests.
+- **Expanded Verification Suite (`tests/steps.test.mjs`, `tests/badge.test.mjs`)**: Grew zero-dependency test suite from `175` to **`186 pass / 0 fail`**.
+
 ## v2.0.0 (2026-12-09)
 
 - **Authentic Fork Lineage & Upstream v3.0.0 Integration**: Re-anchored directly on **[Minglink/Antigravity-jailbreak](https://github.com/Minglink/Antigravity-jailbreak)** (`ea513d7`) with full upstream attribution to **Minglink**, **Oyetomi**, and **manjughosa** in git history, `README.md`, and `LICENSE`.

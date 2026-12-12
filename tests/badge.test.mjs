@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { openAsar } from '../src/host/asar/read.mjs'
-import { injectBadge, MARK, BADGE_JS, badgeJs, logoSrc, TARGET_ENTRY, TEXT, SOURCE } from '../src/layers/badge.mjs'
+import { injectBadge, MARK, BADGE_JS, badgeJs, badgeBlock, logoSrc, TARGET_ENTRY, TEXT, SOURCE } from '../src/layers/badge.mjs'
 import { buildAsar } from './_helpers.mjs'
 
 const asarWith = (main) => {
@@ -85,6 +85,33 @@ test('comfortaa UI font & rounded corners: injects @font-face, preserves monospa
   const mainOut = r.override.toString('utf8')
   assert.match(mainOut, /font-src/)
   assert.match(mainOut, /setShape/)
-  assert.match(mainOut, /topClip = 1/)
-  assert.match(mainOut, /agarmor-badge v25/)
+  assert.match(mainOut, /topClip/)
+  assert.match(mainOut, /_agFrameX/)
+  assert.match(mainOut, /__AGARMOR_RSZ__:start:/)
+  assert.match(mainOut, /agarmor-badge v28/)
+})
+
+test('steps analogue widget: injects top-right draggable frosted steps card and connect-src CSP only when steps=true', () => {
+  const jsOn = badgeJs('', { steps: true, port: 50100 })
+  assert.match(jsOn, /const STEPS_ON = true/)
+  assert.match(jsOn, /#agarmor-steps-card\{position:fixed;top:46px;right:16px/)
+  assert.match(jsOn, /agarmor-steps-pos/)
+  assert.match(jsOn, /ag-rsz-se/)
+  assert.match(jsOn, /http:\/\/127\.0\.0\.1:50100\/__agarmor_steps/)
+  const jsOff = badgeJs('', { steps: false, port: 50100 })
+  assert.match(jsOff, /const STEPS_ON = false/)
+  assert.doesNotMatch(jsOff, /#agarmor-steps-card\{/)
+  const rOn = injectBadge(asarWith('console.log("main")\n'), undefined, { font: true, rounded: true, steps: true, port: 50100 })
+  const outOn = rOn.override.toString('utf8')
+  assert.match(outOn, /connect-src/)
+  assert.match(outOn, /steps=1/)
+  const rOff = injectBadge(asarWith('console.log("main")\n'), undefined, { font: true, rounded: true, steps: false, port: 50100 })
+  const outOff = rOff.override.toString('utf8')
+  assert.doesNotMatch(outOff, /connect-src/)
+  assert.match(outOff, /steps=0/)
+})
+
+test('badge syntax: generated renderer JS and main-process badgeBlock parse cleanly', () => {
+  assert.doesNotThrow(() => new Function(badgeJs('', { watermark: true, font: true, rounded: true, steps: true, port: 50100 })))
+  assert.doesNotThrow(() => new Function(badgeBlock({ watermark: true, font: true, rounded: true, steps: true, port: 50100 })))
 })

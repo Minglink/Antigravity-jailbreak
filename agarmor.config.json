@@ -26,6 +26,10 @@
   "banner": {
     "enabled": false
   },
+  "steps": {
+    "disableNative": true,
+    "analogue": true
+  },
   "freeze": {
     "enabled": true
   },

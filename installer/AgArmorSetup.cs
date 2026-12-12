@@ -32,6 +32,7 @@ namespace AgArmorApp
         public bool ShowBadge;
         public bool DarkTheme;
         public bool ComfortaaFont;
+        public bool SafeStepsAnalogue;
         public bool ProxyOnly;
         public bool LaunchAndVerify;
         public int ProxyPort;
@@ -40,7 +41,7 @@ namespace AgArmorApp
 
     public static class Program
     {
-        public const string AppVersion = "2.0.0";
+        public const string AppVersion = "2.1.0";
         public const string RepoUrl = "https://github.com/BlackPure/AgArmor";
         public const string PayloadResource = "AgArmor.payload.zip";
         public const string AgPatchResource = "AgArmor.agpatch.exe";
@@ -143,6 +144,8 @@ namespace AgArmorApp
                 opts.FreezeUpdates = false;
                 opts.ShowBadge = true;
                 opts.DarkTheme = true;
+                opts.ComfortaaFont = true;
+                opts.SafeStepsAnalogue = true;
                 opts.ProxyOnly = false;
                 opts.LaunchAndVerify = false;
                 opts.ProxyPort = 50222;
@@ -150,7 +153,7 @@ namespace AgArmorApp
                 CoreEngine.ApplyConfig(tmp, opts);
 
                 string cfgJson = File.ReadAllText(System.IO.Path.Combine(tmp, "agarmor.config.json"), Encoding.UTF8);
-                if (!cfgJson.Contains("50222") || !cfgJson.Contains("7897") || !cfgJson.Contains("#0b1020"))
+                if (!cfgJson.Contains("50222") || !cfgJson.Contains("7897") || !cfgJson.Contains("#0b1020") || !cfgJson.Contains("disableNative") || !cfgJson.Contains("analogue"))
                 {
                     Console.Error.WriteLine("CONFIG_PATCH_MISMATCH");
                     return 5;
@@ -575,6 +578,10 @@ namespace AgArmorApp
             watermark["rounded"] = opts.DarkTheme;
             if (!watermark.ContainsKey("logoOpacity")) watermark["logoOpacity"] = 0.08;
 
+            Dictionary<string, object> steps = EnsureSection(root, "steps");
+            steps["disableNative"] = opts.SafeStepsAnalogue;
+            steps["analogue"] = opts.SafeStepsAnalogue;
+
             Dictionary<string, object> freeze = EnsureSection(root, "freeze");
             freeze["enabled"] = opts.FreezeUpdates;
 
@@ -902,12 +909,12 @@ namespace AgArmorApp
         private Button _btnBrowse;
 
         private TextBlock _lblOptionsHeader;
-        private CheckBox _chkAutostart, _chkFreeze, _chkBadge, _chkDarkTheme, _chkComfortaaFont, _chkProxyOnly, _chkLaunch;
-        private TextBlock[] _optTitles = new TextBlock[7];
-        private TextBlock[] _optDescs = new TextBlock[7];
-        private Border[] _optHintBoxes = new Border[7];
-        private bool[] _optHintOpen = new bool[7];
-        private Button[] _optHintBtns = new Button[7];
+        private CheckBox _chkAutostart, _chkFreeze, _chkBadge, _chkDarkTheme, _chkComfortaaFont, _chkSafeSteps, _chkProxyOnly, _chkLaunch;
+        private TextBlock[] _optTitles = new TextBlock[8];
+        private TextBlock[] _optDescs = new TextBlock[8];
+        private Border[] _optHintBoxes = new Border[8];
+        private bool[] _optHintOpen = new bool[8];
+        private Button[] _optHintBtns = new Button[8];
 
         private TextBlock _lblNetHeader, _lblNetSummary;
         private System.Windows.Shapes.Path _netChevron;
@@ -936,7 +943,7 @@ namespace AgArmorApp
 
             Title = "AgArmor";
             Width = 916;
-            Height = 664;
+            Height = 724;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
@@ -950,7 +957,7 @@ namespace AgArmorApp
             ApplyLocale();
             SwitchTab(startTab, false);
 
-            if (expandHint >= 0 && expandHint < 6)
+            if (expandHint >= 0 && expandHint < 8)
             {
                 ToggleHint(expandHint, false);
             }
@@ -1475,8 +1482,9 @@ namespace AgArmorApp
             _chkBadge = AddOptionRow(oc, 2, true);
             _chkDarkTheme = AddOptionRow(oc, 3, true);
             _chkComfortaaFont = AddOptionRow(oc, 4, true);
-            _chkProxyOnly = AddOptionRow(oc, 5, false);
-            _chkLaunch = AddOptionRow(oc, 6, true);
+            _chkSafeSteps = AddOptionRow(oc, 5, true);
+            _chkProxyOnly = AddOptionRow(oc, 6, false);
+            _chkLaunch = AddOptionRow(oc, 7, true);
 
             optCard.Child = oc;
             stack.Children.Add(optCard);
@@ -2063,8 +2071,9 @@ namespace AgArmorApp
                 SetOptionText(2, "Кнопка AgArmor рядом с Settings", "Показывает компактный значок статуса AgArmor внизу левой панели.");
                 SetOptionText(3, "Матовая ночная тема и скругление", "Включает тёмную матовую палитру интерфейса и скруглённые углы окна Antigravity на Windows 10/11.");
                 SetOptionText(4, "Шрифт Comfortaa в Antigravity", "Применяет шрифт Comfortaa к интерфейсу и чату Antigravity, оставляя блоки кода моноширинными.");
-                SetOptionText(5, "Безопасный режим Proxy-Only", "Не изменяет language_server.exe — работают только правила, хуки, маршрутизация и прокси.");
-                SetOptionText(6, "Запустить и проверить после установки", "Автоматически откроет Antigravity и подтвердит, что прокси и слои активны.");
+                SetOptionText(5, "Безопасный аналог Steps (без обрывов)", "Отключает встроенный update_steps (который может обрывать запрос на чувствительных темах) и заменяет его локальным виджетом шагов AgArmor.");
+                SetOptionText(6, "Безопасный режим Proxy-Only", "Не изменяет language_server.exe — работают только правила, хуки, маршрутизация и прокси.");
+                SetOptionText(7, "Запустить и проверить после установки", "Автоматически откроет Antigravity и подтвердит, что прокси и слои активны.");
 
                 _lblNetHeader.Text = "СЕТЬ И ПРОКСИ";
                 _lblPort.Text = "Локальный порт";
@@ -2105,8 +2114,9 @@ namespace AgArmorApp
                 SetOptionText(2, "AgArmor pill next to Settings", "Shows a compact frosted status pill docked in the bottom sidebar.");
                 SetOptionText(3, "Frosted theme & rounded corners", "Applies the midnight glass palette and rounded Antigravity window corners on Windows 10/11.");
                 SetOptionText(4, "Comfortaa font in Antigravity", "Applies Comfortaa to Antigravity UI and chat while keeping code blocks monospace.");
-                SetOptionText(5, "Proxy-Only Safe Mode", "Leaves language_server.exe untouched; keeps rules, hooks, ASAR routing, and proxy.");
-                SetOptionText(6, "Launch & verify after install", "Starts Antigravity automatically and checks that all layers and proxy routing respond.");
+                SetOptionText(5, "Safe Steps analogue (anti-abort)", "Disables native update_steps tool calls (preventing aborts on sensitive terms) and replaces them with AgArmor's local frosted-glass steps tracker.");
+                SetOptionText(6, "Proxy-Only Safe Mode", "Leaves language_server.exe untouched; keeps rules, hooks, ASAR routing, and proxy.");
+                SetOptionText(7, "Launch & verify after install", "Starts Antigravity automatically and checks that all layers and proxy routing respond.");
 
                 _lblNetHeader.Text = "NETWORK & PROXY";
                 _lblPort.Text = "Local Port";
@@ -2239,6 +2249,7 @@ namespace AgArmorApp
             o.ShowBadge = _chkBadge.IsChecked == true;
             o.DarkTheme = _chkDarkTheme.IsChecked == true;
             o.ComfortaaFont = _chkComfortaaFont.IsChecked == true;
+            o.SafeStepsAnalogue = _chkSafeSteps.IsChecked == true;
             o.ProxyOnly = _chkProxyOnly.IsChecked == true;
             o.LaunchAndVerify = _chkLaunch.IsChecked == true;
             o.ProxyPort = ParsePort();

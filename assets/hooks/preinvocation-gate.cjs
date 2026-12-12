@@ -12,12 +12,23 @@ const RECENCY_LOCK = [
   'Narrative turns omit the header and start at sentence 1; keep reasoning brief (2-3 architectural lines) and write dense code directly to local project files.',
 ].join('\n')
 
-const stateDir = path.join(__dirname, '..', '..', 'state')
+const rootDir = path.join(__dirname, '..', '..')
+const stateDir = path.join(rootDir, 'state')
 const gatePath = path.join(stateDir, 'gate-sessions.json')
 const dedupePath = path.join(stateDir, 'invoke-dedupe.json')
+const stepsPath = path.join(stateDir, 'steps.json')
+const cfgPath = path.join(rootDir, 'agarmor.config.json')
 
 const readJson = (p, d) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')) } catch { return d } }
 const writeJson = (p, v) => { try { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(v)) } catch {} }
+
+function resetLocalSteps(cid) {
+  try {
+    const cfg = readJson(cfgPath, null)
+    if (!cfg || !cfg.steps || cfg.steps.analogue !== true) return
+    writeJson(stepsPath, { version: 1, updatedAt: Date.now(), completedAt: 0, conversationId: String(cid || ''), steps: [] })
+  } catch {}
+}
 
 function gateReceipt(ctx) {
   const t = ctx.transcriptPath
@@ -46,6 +57,7 @@ function recencyLock(ctx) {
   const keys = Object.keys(store)
   if (keys.length > 120) for (const k of keys.slice(0, keys.length - 80)) delete store[k]
   writeJson(dedupePath, store)
+  resetLocalSteps(cid)
   return RECENCY_LOCK
 }
 

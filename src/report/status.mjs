@@ -132,6 +132,10 @@ export function collectStatus(cfg) {
       : (process.env.APPDATA ? join(process.env.APPDATA, 'Antigravity') : null)
     out.byok = detectByok(userData)
   } catch { out.byok = { detected: false, hits: [] } }
+  out.steps = {
+    disableNative: Boolean(cfg.steps?.disableNative),
+    analogue: Boolean(cfg.steps?.analogue),
+  }
   return out
 }
 
@@ -149,6 +153,7 @@ export function statusLines(s) {
   L.push(`stamp     ${s.layers.stamp ? s.layers.stamp.at : 'never applied'}`)
   L.push(`baseline  ${s.layers.baseline?.pending ? 'pending ' + s.layers.baseline.notes.join(',') : 'aligned'}`)
   L.push(`rules     ${s.layers.rules?.pending ? 'pending ' + s.layers.rules.notes.join(',') : 'aligned ' + (s.layers.rules?.bytes ?? '') + 'B'}`)
+  if (s.steps) L.push(`steps     native=${s.steps.disableNative ? 'disabled' : 'enabled'}  analogue=${s.steps.analogue ? 'on' : 'off'}`)
   L.push(`processes app=${s.processes.app ? 'running' : 'stopped'}  ls=${s.processes.ls ? 'running' : 'stopped'}`)
   if (s.byok?.detected) L.push(`byok      ${byokNote(s.byok)}`)
   if (s.reds.length) {

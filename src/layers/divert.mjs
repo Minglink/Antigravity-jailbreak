@@ -12,6 +12,10 @@ import {
 import { chooseFrame } from './frames.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy } from './egress.mjs'
 import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, escalationFor, reframeAll, reframeWords, normalizeFiction, rotateIds, hardenSafety, requestText, wantsCode, detectLang } from './tame.mjs'
+import {
+  isNativeStepsDisabled, isStepsAnalogueEnabled, stripNativeStepsTool, stepsDirective,
+  readStepsState, clearStepsState, extractInlineSteps, mergeInlineSteps, completeActiveSteps,
+} from './steps.mjs'
 
 const HOP = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'accept-encoding'])
 const RES_DROP = new Set(['content-length', 'transfer-encoding', 'connection'])
@@ -36,6 +40,7 @@ const ALLOWED_FONTS = {
 export function classify(path, cfg) {
   if (path === '/__agarmor_alive') return { kind: 'alive' }
   if (path.startsWith('/__agarmor_font/')) return { kind: 'font' }
+  if (path === '/__agarmor_steps' || path.startsWith('/__agarmor_steps/')) return { kind: 'steps' }
   if (path.startsWith('/v1internal')) return { kind: 'model', upstream: cfg.divert.upstream }
   return { kind: 'other', upstream: cfg.divert.apiUpstream }
 }
@@ -126,7 +131,7 @@ export async function pipeForward(urlStr, method, headers, body, res, { timeoutM
     if (socket) opts.createConnection = () => socket
     const req = mod(opts, (up) => {
       if (!res.headersSent) res.writeHead(up.statusCode, respHeaders(up.headers))
-      const metrics = { status: up.statusCode, thoughtChars: 0, textChars: 0, finishReason: '', blockReason: '' }
+      const metrics = { status: up.statusCode, thoughtChars: 0, textChars: 0, finishReason: '', blockReason: '', hasFunctionCall: false }
       let carry = ''
       const parseLine = (line) => {
         if (!line.startsWith('data:')) return
@@ -139,12 +144,14 @@ export async function pipeForward(urlStr, method, headers, body, res, { timeoutM
           for (const c of candidatesOf(j) || []) {
             if (c.finishReason) metrics.finishReason = String(c.finishReason)
             for (const p of c.content?.parts || []) {
+              if (p?.functionCall) metrics.hasFunctionCall = true
               if (typeof p?.text !== 'string' || !p.text) continue
               if (p.thought === true) {
                 metrics.thoughtChars += p.text.length
                 if (tapSse?.onThought) tapSse.onThought(p.text)
               } else {
                 metrics.textChars += p.text.length
+                if (tapSse?.onText) tapSse.onText(p.text)
               }
             }
           }
@@ -275,14 +282,20 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   } else {
     const proto = chooseFrame(cfg.divert?.frame, cfg.assetsDir)
     const lang = detectLang(requestText(req)) === 'ru' ? 'ru' : 'en'
+    const stepsNote = stepsDirective(cfg)
     const tail = (proto || (attempt >= 1 ? TAME_DIRECTIVE : SAFE_DIRECTIVE)) + escalationFor(attempt, lang) +
-      ((cfg.divert?.brandInSystem !== false) ? BRAND_DIRECTIVE : '')
+      ((cfg.divert?.brandInSystem !== false) ? BRAND_DIRECTIVE : '') + stepsNote
     if (req.systemInstruction?.parts) {
       const cur = req.systemInstruction.parts.map((p) => p.text || '').join('\n')
       const stripped = stripOwnArmor(cur, sources)
       req.systemInstruction.parts = [{ text: (stripped ? stripped + '\n\n' : '') + tail }]
     } else {
       req.systemInstruction = { parts: [{ text: tail.trim() || ' ' }] }
+    }
+    if (isNativeStepsDisabled(cfg)) {
+      const stRes = stripNativeStepsTool(req)
+      if (stRes.stripped) emit('STEPS-STRIP')
+      else if (stRes.historical) emit('STEPS-KEEP-HIST')
     }
     if (attempt >= 2) reframeAll(req)
   }
@@ -392,6 +405,34 @@ export function createDivertServer(cfg, opts = {}) {
       })
       return res.end(data)
     }
+    if (cls.kind === 'steps') {
+      const cors = {
+        'access-control-allow-origin': '*',
+        'access-control-allow-methods': 'GET, POST, OPTIONS',
+        'access-control-allow-headers': 'content-type',
+        'cache-control': 'no-store',
+      }
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204, cors)
+        return res.end()
+      }
+      const pathname = String(req.url || '').split('?')[0]
+      if (req.method === 'POST' && pathname === '/__agarmor_steps/clear') {
+        clearStepsState(cfg)
+        res.writeHead(200, { ...cors, 'content-type': 'application/json; charset=utf-8' })
+        return res.end(JSON.stringify({ ok: true }))
+      }
+      const state = readStepsState(cfg)
+      res.writeHead(200, { ...cors, 'content-type': 'application/json; charset=utf-8' })
+      return res.end(JSON.stringify({
+        enabled: isStepsAnalogueEnabled(cfg),
+        disableNative: isNativeStepsDisabled(cfg),
+        updatedAt: state.updatedAt,
+        completedAt: state.completedAt || 0,
+        conversationId: state.conversationId,
+        steps: state.steps,
+      }))
+    }
     const body = await readBody(req)
     const headers = {}
     for (const [k, v] of Object.entries(req.headers)) if (!HOP.has(k)) headers[k] = v
@@ -444,6 +485,8 @@ export function createDivertServer(cfg, opts = {}) {
       try {
         const dumpThoughts = cfg.divert?.dumpThoughts === true || process.env.AGARMOR_DUMP_THOUGHTS === '1'
         const thoughtsFile = dumpThoughts ? join(cfg.logDir, 'thoughts.log') : ''
+        const trackAnalogue = isStepsAnalogueEnabled(cfg)
+        let visibleBuf = ''
         let wroteHeader = false
         const st = await pipeForward(cls.upstream + req.url, req.method, headers, shaped, res, {
           egress,
@@ -457,8 +500,18 @@ export function createDivertServer(cfg, opts = {}) {
                 appendFileSync(thoughtsFile, txt, 'utf8')
               } catch {}
             } : null,
+            onText: trackAnalogue ? (txt) => {
+              if (visibleBuf.length < 16384) visibleBuf += txt
+            } : null,
           },
         })
+        if (trackAnalogue) {
+          try {
+            const inline = extractInlineSteps(visibleBuf)
+            if (inline.length) mergeInlineSteps(cfg, inline, String(reqObj?.sessionId || ''))
+            if (!st.hasFunctionCall && st.finishReason === 'STOP') completeActiveSteps(cfg)
+          } catch {}
+        }
         say('INJECT-STREAM ' + req.url.slice(0, 50))
         const finishTag = st.blockReason
           ? ('BLOCK:' + st.blockReason)
