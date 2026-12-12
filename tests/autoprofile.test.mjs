@@ -10,6 +10,10 @@ import { runSandbox } from '../src/cli/sandbox.mjs'
 import { OWN_MARKER_DEFAULT } from '../src/host/profile.mjs'
 import { buildAsar, materializeUnpacked } from './_helpers.mjs'
 
+if (!process.env.AGARMOR_BACKUP_DIR) {
+  process.env.AGARMOR_BACKUP_DIR = mkdtempSync(join(tmpdir(), 'agarmor-bk-store-'))
+}
+
 function makeCustomAsar(version) {
   return buildAsar({
     packed: {

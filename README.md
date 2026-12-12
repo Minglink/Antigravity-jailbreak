@@ -4,7 +4,7 @@
 
 <br>
 
-<a href="https://github.com/BlackPure/AgArmor/releases"><img src="https://img.shields.io/badge/release-v2.1.0-7da6ff?style=flat-square&labelColor=131b31" alt="release"></a>
+<a href="https://github.com/BlackPure/AgArmor/releases"><img src="https://img.shields.io/badge/release-v2.2.0-7da6ff?style=flat-square&labelColor=131b31" alt="release"></a>
 <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20macOS-ae9aff?style=flat-square&labelColor=131b31" alt="platform">
 <img src="https://img.shields.io/badge/antigravity-2.34%20--%202.39%2B-8cb4ff?style=flat-square&labelColor=131b31" alt="antigravity">
 <img src="https://img.shields.io/badge/node-%3E%3D%2020-7da6ff?style=flat-square&labelColor=131b31" alt="node">
@@ -18,7 +18,7 @@
 
 ---
 
-**AgArmor** is a reversible, self-verifying routing, hook, and compatibility engine for **Antigravity** on **Windows 10/11** and **macOS**, maintained as an English/Russian-ready fork of **[Minglink/Antigravity-jailbreak](https://github.com/Minglink/Antigravity-jailbreak)** (`v3.0.0` upstream core + Antigravity `2.39.0` profile + Oyetomi's macOS port).
+**AgArmor** is a reversible, self-verifying routing, hook, and compatibility engine for **Antigravity** on **Windows 10/11** and **macOS**, maintained as an English/Russian-ready fork of **[Minglink/Antigravity-jailbreak](https://github.com/Minglink/Antigravity-jailbreak)** (`v3.1.1` upstream defenses + Antigravity `2.39.0` profile + Oyetomi's macOS port).
 
 On Windows it ships as a single self-contained frosted-glass control center (**`AgArmor.exe`**) with zero external dependencies, adaptive auto-profiling for future releases, clean conversation-title passthrough, and content-addressed backups so every change rolls back cleanly in one click.
 
@@ -134,8 +134,8 @@ flowchart LR
 | **L1 Rules** | Writes bounded session rules (`<= 24 KiB`) | `~/.gemini/config/AGENTS.md` |
 | **L2 Hooks** | Scoped `armor-*` hooks (PreToolUse shaping, session lock, gate, dual-branch heal, safe stop recovery) + 3-state liveness probe | `~/.gemini/config/hooks.json` (+ IDE/CLI roots) |
 | **L3 IDE / ASAR** | Signature-based endpoint rewrite + frosted midnight theme, pixel-aligned Win10 rounded corners with 8-direction resize, Comfortaa UI font, Safe Steps analogue & `badge v28` pill + macOS `AsarIntegrity` sync | `resources/app.asar` |
-| **L4 Local Proxy** | Local HTTP/SSE proxy (`127.0.0.1:50100`), auxiliary title bypass, non-blocking `STREAM-END` telemetry (`dumpThoughts`), anti-loopback egress guard & URL-safe EN/RU normalization | In-process |
-| **L5 Binary** | Equal-length binary edits (`2.34.0`–`2.39.0` + adaptive `autoprofile`) with live `--stamp` gate (skipped in Proxy-Only) | `resources/bin/language_server[.exe]` |
+| **L4 Local Proxy** | Local HTTP/SSE proxy (`127.0.0.1:50100`) with first-chunk `probeGate` silent refusal escalation, `BLOCK_NONE` safety override, live `/__agarmor_status` metrics, auxiliary title bypass, non-blocking `STREAM-END` telemetry (`dumpThoughts`), anti-loopback egress guard & code/URL-safe EN/RU normalization | In-process |
+| **L5 Binary** | Equal-length binary edits (`2.34.0`–`2.39.0` + adaptive `autoprofile`, including `access_control_ban`) with live `--stamp` gate, safe in-place incremental upgrades, and global cross-kit backups (skipped in Proxy-Only) | `resources/bin/language_server[.exe]` |
 
 </details>
 
@@ -156,7 +156,8 @@ npm test && npm run selftest
 ```
 
 Key fields in [agarmor.config.json](agarmor.config.json):
-- `divert.port` (`50100`), `divert.proxy` (blank = auto system proxy / direct; use `AGARMOR_UPSTREAM_PROXY` env var or `"direct"` on Antigravity 2.39+ to avoid double-proxying), `divert.mode` (`inject` / `passthrough`), `divert.dumpThoughts` (`false` — set `true` to stream raw SSE reasoning chunks to `logs/thoughts.log`)
+- `divert.port` (`50100`, auto-shifts on port conflicts), `divert.proxy` (blank = auto system proxy / direct; use `AGARMOR_UPSTREAM_PROXY` env var or `"direct"` on Antigravity 2.39+ to avoid double-proxying), `divert.mode` (`inject` / `passthrough`), `divert.probeGate` (`true`), `divert.probeRetry` (`2`), `divert.attemptTimeoutMs` (`120000`), `divert.dumpThoughts` (`false` — set `true` to stream raw SSE reasoning chunks to `logs/thoughts.log`)
+- `healRetry` (`true`) — global switch for single-shot `PostInvocation` refusal recovery (`assets/hooks/postinvocation-heal.cjs`)
 - `badge.enabled` (`true`) — compact frosted `AgArmor` pill docked next to **Settings** in the sidebar footer
 - `watermark.enabled` (`true`), `watermark.bg` (`#0b1020`), `watermark.logo` (`false`), `watermark.font` (`true`), `watermark.rounded` (`true`) — frosted midnight glass IDE theme, Win10 rounded corners & Comfortaa UI font (code blocks stay monospace)
 - `steps.disableNative` (`true`), `steps.analogue` (`true`) — disables native `update_steps` tool calls (preventing aborts on flagged words) and renders AgArmor's local frosted-glass Steps analogue card via `127.0.0.1:<port>/__agarmor_steps`

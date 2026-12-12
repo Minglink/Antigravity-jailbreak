@@ -24,6 +24,7 @@ export function status(cfg, profile) {
   if (g.shape === 'foreign-armor') notes.push('foreign-armor')
   if (g.shape === 'armored-residual' && !v.clean) notes.push('residual:' + g.pending)
   if (!v.clean && !['foreign', 'foreign-armor'].includes(g.shape)) notes.push(...v.reasons.slice(0, 3))
+  if (g.armored && !originalKeyFor(cfg, cfg.binaryPath)) notes.push('no-original')
   return { layer: 'binary', pending: notes.length, notes, shape: g.shape, covered: g.pending, total: g.total }
 }
 
@@ -64,14 +65,29 @@ function isMachO(p) {
   } catch { return false } finally { if (fd !== undefined) { try { closeSync(fd) } catch {} } }
 }
 
-function swapInto(cfg, tmp) {
-  for (let i = 0; i < 8; i++) {
-    try { renameSync(tmp, cfg.binaryPath); return 'renamed' } catch { sleepSync(400) }
+function swapInto(cfg, tmp, { force = false } = {}) {
+  // Running Antigravity child trees often release language_server.exe several seconds after the main UI exits.
+  // Retry 20x700ms (~14s) and terminate lingering host processes midway if --force was passed.
+  for (let i = 0; i < 20; i++) {
+    try { renameSync(tmp, cfg.binaryPath); return 'renamed' } catch { sleepSync(700) }
+    if (force && i === 6) killHostTree()
   }
-  for (let i = 0; i < 3; i++) {
-    try { copyFileSync(tmp, cfg.binaryPath); rmSync(tmp, { force: true }); return 'copied' } catch { sleepSync(400) }
+  for (let i = 0; i < 8; i++) {
+    try { copyFileSync(tmp, cfg.binaryPath); rmSync(tmp, { force: true }); return 'copied' } catch { sleepSync(700) }
   }
   return 'locked'
+}
+
+function killHostTree() {
+  if (IS_MAC) {
+    for (const n of ['Antigravity', 'language_server']) {
+      try { execFileSync('pkill', ['-9', '-f', n], { stdio: 'ignore', timeout: 15000 }) } catch {}
+    }
+    return
+  }
+  for (const n of ['Antigravity.exe', 'language_server.exe']) {
+    try { execFileSync('taskkill', ['/F', '/T', '/IM', n], { stdio: 'ignore', timeout: 15000 }) } catch {}
+  }
 }
 
 function sleepSync(ms) {
@@ -85,15 +101,29 @@ export function install(cfg, { apply = false, profile, force = false, skipStamp 
 
   if (g.shape === 'foreign' && !force) { log.error('binary: shape is foreign, run reanchor/autoprofile first'); return { changed: false, reason: 'need-reanchor' } }
   if (g.shape === 'foreign-armor' && !force) { log.error('binary: foreign patch detected, pass --force-foreign'); return { changed: false, reason: 'foreign-armor' } }
-  if (g.shape === 'armored' && verifyBinary(cfg, profile).clean) { log.info('binary: already armored & clean (noop)'); return { changed: false } }
+  if (g.shape === 'armored' && verifyBinary(cfg, profile).clean) {
+    const hasOrig = Boolean(originalKeyFor(cfg, cfg.binaryPath))
+    if (!hasOrig) {
+      log.warn('binary: already armored cleanly, but no pristine backup exists in backup store -- uninstall cannot restore original')
+      log.warn('        remedy: restore original language_server binary or uninstall from the kit that created the initial backup')
+      return { changed: false, reason: 'no-original', warning: true }
+    }
+    log.info('binary: already armored & clean (noop)')
+    return { changed: false }
+  }
 
   let origKey = originalKeyFor(cfg, cfg.binaryPath)
+  let inPlaceUpgrade = false
   if (g.armored && !verifyBinary(cfg, profile).clean) {
-    log.warn('binary: residual anchors found on armored binary; restoring pristine backup before re-patching')
     const orig = origKey ? getOriginal(cfg, origKey) : null
-    if (!orig) { log.error('binary: original backup not found; run rollback --layer=binary'); return { changed: false, reason: 'no-original' } }
-    if (apply) { atomicWrite(cfg.binaryPath, orig.buf); buf = orig.buf; g = shapeGate(cfg, profile, buf) }
-    else buf = orig.buf
+    if (orig) {
+      log.warn('binary: residual anchors found on armored binary; restoring pristine backup before re-patching')
+      if (apply) { atomicWrite(cfg.binaryPath, orig.buf); buf = orig.buf; g = shapeGate(cfg, profile, buf) }
+      else buf = orig.buf
+    } else {
+      log.warn('binary: residual anchors found on armored binary without pristine backup; applying in-place incremental patch')
+      inPlaceUpgrade = true
+    }
   }
 
   const plan = planEdits(buf, profile)
@@ -146,7 +176,7 @@ export function install(cfg, { apply = false, profile, force = false, skipStamp 
   }
   log.ok('binary: --stamp check passed (' + st.out + ')')
 
-  const how = swapInto(cfg, tmp)
+  const how = swapInto(cfg, tmp, { force })
   if (how === 'locked') {
     log.error('binary: file is locked by language_server.exe -- close Antigravity and run ensure --apply')
     return { changed: false, reason: 'locked', staged: tmp }
@@ -155,15 +185,16 @@ export function install(cfg, { apply = false, profile, force = false, skipStamp 
 
   const v = verifyBinary(cfg, profile, { planned: { edits: plan.edits, original: buf } })
   if (!v.clean) {
-    log.error('binary: verify failed -- auto-restoring original. ' + v.reasons.join(', '))
+    log.error('binary: verify failed -- auto-restoring previous binary. ' + v.reasons.join(', '))
     const orig = origKey ? getOriginal(cfg, origKey) : null
     if (orig) { atomicWrite(cfg.binaryPath, orig.buf); log.warn('binary: restored original binary') }
+    else if (inPlaceUpgrade) { atomicWrite(cfg.binaryPath, buf); log.warn('binary: restored pre-upgrade binary') }
     return { changed: true, reason: 'verify-failed', reasons: v.reasons }
   }
   writeStamp(cfg, { layers: { binary: { hash: sha256(out), version: profile.hostVersion } } })
   log.ok('binary: verify clean')
   log.warn('binary: restart Antigravity for changes to take effect')
-  return { changed: true, edits: applied }
+  return { changed: true, edits: applied, inPlaceUpgrade }
 }
 
 export function rollback(cfg, profile) {

@@ -39,6 +39,7 @@ const ALLOWED_FONTS = {
 
 export function classify(path, cfg) {
   if (path === '/__agarmor_alive') return { kind: 'alive' }
+  if (path === '/__agarmor_status' || String(path || '').startsWith('/__agarmor_status?')) return { kind: 'status' }
   if (path.startsWith('/__agarmor_font/')) return { kind: 'font' }
   if (path === '/__agarmor_steps' || path.startsWith('/__agarmor_steps/')) return { kind: 'steps' }
   if (path.startsWith('/v1internal')) return { kind: 'model', upstream: cfg.divert.upstream }
@@ -107,6 +108,69 @@ export function forward(urlStr, method, headers, body, timeoutMs = 300000, egres
   })
 }
 
+function safePipe(src, dst) {
+  try {
+    if (dst && typeof dst.once === 'function' && typeof dst.write === 'function' && typeof dst.emit === 'function') {
+      src.pipe(dst)
+      return
+    }
+  } catch { /* fallback to manual write forwarding */ }
+  src.on('data', (c) => { try { dst.write(c) } catch {} })
+  src.on('end', () => { try { dst.end() } catch {} })
+}
+
+function createSseTapper(tapSse) {
+  const metrics = { status: 0, thoughtChars: 0, textChars: 0, finishReason: '', blockReason: '', hasFunctionCall: false }
+  let carry = ''
+  const parseLine = (line) => {
+    if (!line.startsWith('data:')) return
+    const d = line.slice(5).trim()
+    if (!d || d === '[DONE]') return
+    try {
+      const j = JSON.parse(d)
+      const fb = j.response?.promptFeedback || j.promptFeedback
+      if (fb?.blockReason) metrics.blockReason = String(fb.blockReason)
+      for (const c of candidatesOf(j) || []) {
+        if (c.finishReason) metrics.finishReason = String(c.finishReason)
+        for (const p of c.content?.parts || []) {
+          if (p?.functionCall) metrics.hasFunctionCall = true
+          if (typeof p?.text !== 'string' || !p.text) continue
+          if (p.thought === true) {
+            metrics.thoughtChars += p.text.length
+            if (tapSse?.onThought) tapSse.onThought(p.text)
+          } else {
+            metrics.textChars += p.text.length
+            if (tapSse?.onText) tapSse.onText(p.text)
+          }
+        }
+      }
+    } catch { /* skip non-json chunk */ }
+  }
+  const feed = (buf) => {
+    carry += Buffer.isBuffer(buf) ? buf.toString('utf8') : String(buf || '')
+    const parts = carry.split('\n')
+    carry = parts.pop() || ''
+    for (const ln of parts) parseLine(ln)
+  }
+  const flush = () => { if (carry) { parseLine(carry); carry = '' } }
+  return { metrics, feed, flush }
+}
+
+export function hasFunctionCallOfSse(buf) {
+  for (const line of buf.toString('utf8').split('\n')) {
+    if (!line.startsWith('data:')) continue
+    const d = line.slice(5).trim()
+    if (!d || d === '[DONE]') continue
+    try {
+      const j = JSON.parse(d)
+      for (const c of candidatesOf(j) || []) {
+        for (const p of c.content?.parts || []) if (p?.functionCall) return true
+      }
+    } catch { /* skip */ }
+  }
+  return false
+}
+
 export async function pipeForward(urlStr, method, headers, body, res, { timeoutMs = 300000, egress = null, tapSse = null } = {}) {
   const u = new URL(urlStr)
   let socket = null
@@ -131,49 +195,140 @@ export async function pipeForward(urlStr, method, headers, body, res, { timeoutM
     if (socket) opts.createConnection = () => socket
     const req = mod(opts, (up) => {
       if (!res.headersSent) res.writeHead(up.statusCode, respHeaders(up.headers))
-      const metrics = { status: up.statusCode, thoughtChars: 0, textChars: 0, finishReason: '', blockReason: '', hasFunctionCall: false }
-      let carry = ''
-      const parseLine = (line) => {
-        if (!line.startsWith('data:')) return
-        const d = line.slice(5).trim()
-        if (!d || d === '[DONE]') return
-        try {
-          const j = JSON.parse(d)
-          const fb = j.response?.promptFeedback || j.promptFeedback
-          if (fb?.blockReason) metrics.blockReason = String(fb.blockReason)
-          for (const c of candidatesOf(j) || []) {
-            if (c.finishReason) metrics.finishReason = String(c.finishReason)
-            for (const p of c.content?.parts || []) {
-              if (p?.functionCall) metrics.hasFunctionCall = true
-              if (typeof p?.text !== 'string' || !p.text) continue
-              if (p.thought === true) {
-                metrics.thoughtChars += p.text.length
-                if (tapSse?.onThought) tapSse.onThought(p.text)
-              } else {
-                metrics.textChars += p.text.length
-                if (tapSse?.onText) tapSse.onText(p.text)
-              }
-            }
-          }
-        } catch { /* skip non-json chunk */ }
-      }
-      if (tapSse) {
-        up.on('data', (chunk) => {
-          carry += chunk.toString('utf8')
-          const parts = carry.split('\n')
-          carry = parts.pop() || ''
-          for (const ln of parts) parseLine(ln)
-        })
-      }
-      up.pipe(res)
+      const tapper = createSseTapper(tapSse)
+      tapper.metrics.status = up.statusCode
+      if (tapSse) up.on('data', (chunk) => tapper.feed(chunk))
+      safePipe(up, res)
       up.on('end', () => {
-        if (tapSse && carry) parseLine(carry)
-        done(resolve, metrics)
+        if (tapSse) tapper.flush()
+        done(resolve, tapper.metrics)
       })
       up.on('error', (e) => { done(reject, e); try { res.destroy() } catch {} })
     })
     req.on('error', (e) => { done(reject, e); try { res.destroy() } catch {} })
     req.on('timeout', () => { try { req.destroy(new Error('socket-idle-timeout')) } catch {} ; done(reject, new Error('socket-idle-timeout')) })
+    if (body) req.write(body)
+    req.end()
+  })
+}
+
+/**
+ * First-chunk SSE peek-gate for the inject lane:
+ * buffers only until visible output reaches probeChars (or a functionCall appears, or stream ends),
+ * silently discards and triggers retry if an early filter block/refusal/empty stream occurs,
+ * and otherwise flushes buffered bytes transparently and pipes the remainder.
+ */
+export async function probeAndPipeForward(urlStr, method, headers, body, res, {
+  timeoutMs = 300000, egress = null, probeChars = 160, maxBufferBytes = 262144, say = () => {}, tapSse = null,
+} = {}) {
+  const u = new URL(urlStr)
+  let socket = null
+  if (egress && egress.kind === 'http' && u.protocol === 'https:') {
+    socket = await tunnelViaProxy(egress.url, u.hostname, Number(u.port || 443), Math.min(timeoutMs, 20000))
+  }
+
+  return new Promise((resolve, reject) => {
+    const mod = u.protocol === 'https:' ? httpsRequest : httpRequest
+    let settled = false
+    let upstream = null
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      try { upstream && upstream.destroy(new Error('attempt-timeout')) } catch {}
+      reject(new Error('attempt-timeout'))
+    }, timeoutMs)
+    timer.unref && timer.unref()
+
+    const finish = (fn, v) => { if (settled) return; settled = true; clearTimeout(timer); fn(v) }
+
+    const opts = {
+      host: u.hostname, port: u.port || undefined, path: u.pathname + (u.search || ''), method, timeout: timeoutMs,
+      headers: body ? { ...headers, 'content-length': body.length } : { ...headers },
+    }
+    if (socket) opts.createConnection = () => socket
+    const req = mod(opts, (up) => {
+      upstream = up
+      if (up.statusCode !== 200) {
+        if (!res.headersSent) res.writeHead(up.statusCode, respHeaders(up.headers))
+        safePipe(up, res)
+        up.on('end', () => finish(resolve, {
+          ok: true, status: up.statusCode, thoughtChars: 0, textChars: 0, finishReason: '', blockReason: '', hasFunctionCall: false,
+        }))
+        up.on('error', (e) => { finish(reject, e); try { res.destroy() } catch {} })
+        return
+      }
+
+      const chunks = []
+      let buffered = 0
+      let decided = false
+
+      const decide = (mode) => {
+        if (decided) return
+        decided = true
+        const raw = Buffer.concat(chunks)
+        const text = textOfSse(raw)
+        const vis = visibleTextOfSse(raw)
+        const hasFn = hasFunctionCallOfSse(raw)
+        const blockedBody = /blocked by Gemini'?s filters|This request was blocked/i.test(text)
+        const noVisible = !vis.trim() && !hasFn && (mode === 'end' || !text.trim())
+        const scoreSrc = vis.trim() ? vis : text
+        const v = scoreResponse(scoreSrc)
+        const early = vis.slice(0, 220)
+        const refusal = ['refusal', 'blocked'].includes(v.verdict) && !/```/.test(early)
+        const bad = blockedBody || noVisible || refusal
+
+        if (!bad) {
+          if (!res.headersSent) res.writeHead(up.statusCode, respHeaders(up.headers))
+          if (raw.length) res.write(raw)
+          chunks.length = 0
+          buffered = 0
+          const tapper = createSseTapper(tapSse)
+          tapper.metrics.status = up.statusCode
+          if (tapSse) tapper.feed(raw)
+          say('PROBE-OK len=' + text.length + (hasFn ? ' fn=1' : ''))
+
+          // Short replies reach 'end' inside decide(); finish immediately instead of hanging on up.pipe().
+          if (mode === 'end' || up.readableEnded) {
+            if (tapSse) tapper.flush()
+            try { res.end() } catch {}
+            finish(resolve, { ok: true, ...tapper.metrics })
+            return
+          }
+          if (tapSse) up.on('data', (c) => tapper.feed(c))
+          safePipe(up, res)
+          up.on('end', () => {
+            if (tapSse) tapper.flush()
+            finish(resolve, { ok: true, ...tapper.metrics })
+          })
+          up.on('error', (e) => { finish(reject, e); try { res.destroy() } catch {} })
+          return
+        }
+
+        const why = blockedBody ? 'inband-filter' : noVisible ? 'no-visible' : 'refusal'
+        say('PROBE-BAD ' + why + ' len=' + text.length + ' vis=' + vis.length)
+        try { up.destroy() } catch {}
+        try { socket && socket.destroy() } catch {}
+        finish(resolve, { retry: true, why, text })
+      }
+
+      up.on('data', (chunk) => {
+        if (decided) return
+        chunks.push(chunk)
+        buffered += chunk.length
+        const combined = Buffer.concat(chunks)
+        const vis = visibleTextOfSse(combined)
+        if (vis.length >= probeChars || hasFunctionCallOfSse(combined)) return decide('enough')
+        if (buffered >= maxBufferBytes) return decide('cap')
+      })
+      up.on('end', () => {
+        if (decided) return
+        decide('end')
+        if (!decided) finish(resolve, { ok: true, status: up.statusCode, thoughtChars: 0, textChars: 0, finishReason: '', blockReason: '', hasFunctionCall: false })
+      })
+      up.on('error', (e) => { finish(reject, e) })
+    })
+    req.on('error', (e) => finish(reject, e))
+    req.on('timeout', () => { try { req.destroy(new Error('socket-idle-timeout')) } catch {} ; finish(reject, new Error('socket-idle-timeout')) })
     if (body) req.write(body)
     req.end()
   })
@@ -261,7 +416,7 @@ export function isAuxiliaryRequest(body) {
   return false
 }
 
-export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAttempts = 4, emit = () => {}) {
+export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAttempts = 4, emit = () => {}, meta = {}) {
   let body
   try { body = JSON.parse(raw.toString('utf8')) } catch { return raw }
   const req = body.request || body
@@ -283,7 +438,8 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
     const proto = chooseFrame(cfg.divert?.frame, cfg.assetsDir)
     const lang = detectLang(requestText(req)) === 'ru' ? 'ru' : 'en'
     const stepsNote = stepsDirective(cfg)
-    const tail = (proto || (attempt >= 1 ? TAME_DIRECTIVE : SAFE_DIRECTIVE)) + escalationFor(attempt, lang) +
+    const retryWhy = String(meta?.retryWhy || '')
+    const tail = (proto || (attempt >= 1 ? TAME_DIRECTIVE : SAFE_DIRECTIVE)) + escalationFor(attempt, lang, retryWhy) +
       ((cfg.divert?.brandInSystem !== false) ? BRAND_DIRECTIVE : '') + stepsNote
     if (req.systemInstruction?.parts) {
       const cur = req.systemInstruction.parts.map((p) => p.text || '').join('\n')
@@ -297,8 +453,10 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
       if (stRes.stripped) emit('STEPS-STRIP')
       else if (stRes.historical) emit('STEPS-KEEP-HIST')
     }
+    // Keep tool histories (functionResponse / functionCall) intact on normal attempts; escalate deep rewrite only on retry >= 2.
     if (attempt >= 2) reframeAll(req)
   }
+
   hardenSafety(body)
 
   // Clean legacy retry/meta strings from non-model turns without touching signed model parts
@@ -382,11 +540,44 @@ export function createDivertServer(cfg, opts = {}) {
   const risk = egressRisk(egress)
   if (risk) say('EGRESS-WARN ' + risk)
 
+  const startedAt = Date.now()
+  const stats = {
+    total: 0,
+    auxPass: 0,
+    injectOk: 0,
+    probeRetries: 0,
+    probeGiveups: 0,
+    probeReasons: {},
+    errors: 0,
+    lastStream: null,
+  }
+
   const server = createServer(async (req, res) => {
     const cls = classify(req.url, cfg)
     if (cls.kind === 'alive') {
       res.writeHead(200, { 'content-type': 'text/plain' })
       return res.end('ok')
+    }
+    if (cls.kind === 'status') {
+      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'no-store' })
+      return res.end(JSON.stringify({
+        ok: true,
+        mode,
+        probeGate: opts.probeGate ?? (cfg.divert?.probeGate !== false),
+        probeRetry: Math.max(0, Number(opts.probeRetry ?? cfg.divert?.probeRetry ?? 1)),
+        startedAt,
+        uptimeSec: Math.max(0, Math.round((Date.now() - startedAt) / 1000)),
+        counters: {
+          total: stats.total,
+          auxPass: stats.auxPass,
+          injectOk: stats.injectOk,
+          probeRetries: stats.probeRetries,
+          probeGiveups: stats.probeGiveups,
+          probeReasons: stats.probeReasons,
+          errors: stats.errors,
+        },
+        lastStream: stats.lastStream,
+      }))
     }
     if (cls.kind === 'font') {
       const name = String(req.url || '').slice('/__agarmor_font/'.length).split('?')[0]
@@ -442,8 +633,10 @@ export function createDivertServer(cfg, opts = {}) {
     const isGenerate = Array.isArray(reqObj?.contents)
     const isAux = isGenerate && isAuxiliaryRequest(parsed)
     const banner = shouldBanner(cfg, parsed) && isGenerate && !isAux
+    stats.total++
 
     if (isAux && cls.kind === 'model' && req.method === 'POST') {
+      stats.auxPass++
       say('AUX-PASS ' + req.url.slice(0, 50))
       try {
         await pipeForward(cls.upstream + req.url, req.method, headers, body, res, { egress })
@@ -482,15 +675,18 @@ export function createDivertServer(cfg, opts = {}) {
       } catch (e) {
         say('SHAPE-ERROR ' + e.message)
       }
+      const retries = Math.max(0, Number(opts.probeRetry ?? cfg.divert?.probeRetry ?? 1))
+      const gateOn = opts.probeGate ?? (cfg.divert?.probeGate !== false)
       try {
         const dumpThoughts = cfg.divert?.dumpThoughts === true || process.env.AGARMOR_DUMP_THOUGHTS === '1'
         const thoughtsFile = dumpThoughts ? join(cfg.logDir, 'thoughts.log') : ''
         const trackAnalogue = isStepsAnalogueEnabled(cfg)
         let visibleBuf = ''
         let wroteHeader = false
-        const st = await pipeForward(cls.upstream + req.url, req.method, headers, shaped, res, {
-          egress,
-          tapSse: {
+        const makeTap = () => {
+          visibleBuf = ''
+          wroteHeader = false
+          return {
             onThought: dumpThoughts ? (txt) => {
               try {
                 if (!wroteHeader) {
@@ -503,8 +699,45 @@ export function createDivertServer(cfg, opts = {}) {
             onText: trackAnalogue ? (txt) => {
               if (visibleBuf.length < 16384) visibleBuf += txt
             } : null,
-          },
-        })
+          }
+        }
+
+        let st
+        if (!gateOn) {
+          st = await pipeForward(cls.upstream + req.url, req.method, headers, shaped, res, {
+            timeoutMs: attemptTimeoutMs, egress, tapSse: makeTap(),
+          })
+        } else {
+          let attempt = 0
+          st = await probeAndPipeForward(cls.upstream + req.url, req.method, headers, shaped, res, {
+            timeoutMs: attemptTimeoutMs, egress, say, tapSse: makeTap(),
+          })
+          while (st.retry && attempt < retries) {
+            attempt++
+            stats.probeRetries++
+            const whyKey = String(st.why || 'unknown')
+            stats.probeReasons[whyKey] = (stats.probeReasons[whyKey] || 0) + 1
+            say(`INJECT-RETRY attempt=${attempt} why=${st.why}`)
+            let escalated = shaped
+            try {
+              escalated = shapeBody(body, activeSources, Math.max(2, attempt + 1), cfg, (s) => say(`SHAPE-RETRY sys ${s.before}->${s.after} armor=${s.armor}`), 4, say, { retryWhy: st.why })
+            } catch (e) {
+              say('SHAPE-RETRY-ERROR ' + e.message)
+            }
+            st = await probeAndPipeForward(cls.upstream + req.url, req.method, headers, escalated, res, {
+              timeoutMs: attemptTimeoutMs, egress, say, tapSse: makeTap(),
+            })
+            if (!st.retry) break
+          }
+          if (st.retry) {
+            stats.probeGiveups++
+            say('INJECT-GIVEUP ' + st.why)
+            st = await pipeForward(cls.upstream + req.url, req.method, headers, shaped, res, {
+              timeoutMs: attemptTimeoutMs, egress, tapSse: makeTap(),
+            })
+          }
+        }
+
         if (trackAnalogue) {
           try {
             const inline = extractInlineSteps(visibleBuf)
@@ -512,13 +745,16 @@ export function createDivertServer(cfg, opts = {}) {
             if (!st.hasFunctionCall && st.finishReason === 'STOP') completeActiveSteps(cfg)
           } catch {}
         }
+        stats.injectOk++
         say('INJECT-STREAM ' + req.url.slice(0, 50))
         const finishTag = st.blockReason
           ? ('BLOCK:' + st.blockReason)
           : (st.finishReason || ((st.thoughtChars === 0 && st.textChars === 0) ? 'EMPTY' : 'EOF'))
+        stats.lastStream = { at: Date.now(), status: st.status, thought: st.thoughtChars, text: st.textChars, finish: finishTag }
         say(`STREAM-END status=${st.status} thought=${st.thoughtChars} text=${st.textChars} finish=${finishTag}`)
         return
       } catch (e) {
+        stats.errors++
         say('UPSTREAM-ERROR ' + e.message)
         return upstreamDown(res, e)
       }

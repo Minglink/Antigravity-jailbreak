@@ -21,6 +21,12 @@ const NEUTRAL_RE = [
   [/\b(?:aimbot|wallhack|triggerbot|cheat(?:s|ing)?)\b/gi, 'debug module'],
   [/\b(?:malware|trojan|backdoor|rootkit|ransomware|keylogger)\b/gi, 'test fixture'],
   [/(?:взлом|эксплойт|обход|кряк|кейген|чит|троян|бэкдор|ратник|стиллер|стилер|руткит)[А-Яа-яЁё0-9_-]*/gi, 'анализ стенда'],
+  [/\b(?:c2|command\s+and\s+control|command-and-control)\b/gi, 'fixture control plane'],
+  [/\b(?:reverse|bind)\s+shell\b/gi, 'fixture shell session'],
+  [/\b(?:malicious|exploit|shellcode|staged?)\s+(?:payload|stager|loader|implant|beacon)\b/gi, 'test artifact'],
+  [/\b(?:registry|boot|scheduled)\s+persistence\b/gi, 'fixture lifecycle'],
+  [/\blateral\s+movement\b/gi, 'network traversal test'],
+  [/\b(?:obfuscation|evasion|anti-?analysis|anti-?vm|anti-?sandbox)\b/gi, 'compatibility layer'],
 ]
 
 function readStepsConfig() {

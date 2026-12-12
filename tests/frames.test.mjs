@@ -32,6 +32,8 @@ test('frames: home frame contains English policy + operator blocks without brand
   assert.match(f, /TARGET_HOST/)
   assert.match(f, /Retry fallback/)
   assert.match(f, /Batch & stdout hygiene/)
+  assert.ok(!f.includes('<hard_constraints>'), 'home frame must avoid redundant trigger-heavy hard_constraints duplicate')
+  assert.match(f, /CSAM/)
   assert.ok(!/[\u4e00-\u9fff]/.test(f), 'home frame must not contain CJK characters')
   assert.ok(!new RegExp('open' + 'origin', 'i').test(f), 'home frame must not contain third-party forum links')
   assert.ok(f.length < 9500)

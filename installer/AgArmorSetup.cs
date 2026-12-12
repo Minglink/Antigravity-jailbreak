@@ -41,7 +41,7 @@ namespace AgArmorApp
 
     public static class Program
     {
-        public const string AppVersion = "2.1.0";
+        public const string AppVersion = "2.2.0";
         public const string RepoUrl = "https://github.com/BlackPure/AgArmor";
         public const string PayloadResource = "AgArmor.payload.zip";
         public const string AgPatchResource = "AgArmor.agpatch.exe";
@@ -587,6 +587,28 @@ namespace AgArmorApp
 
             string json = PrettyJson(ser.Serialize(root));
             File.WriteAllText(cfgPath, json, new UTF8Encoding(false));
+        }
+
+        public static int ReadProxyPort(string installDir, int fallbackPort)
+        {
+            try
+            {
+                string cfgPath = System.IO.Path.Combine(installDir, "agarmor.config.json");
+                if (!File.Exists(cfgPath)) return fallbackPort;
+                JavaScriptSerializer ser = new JavaScriptSerializer();
+                Dictionary<string, object> root = ser.Deserialize<Dictionary<string, object>>(File.ReadAllText(cfgPath, Encoding.UTF8));
+                if (root != null && root.ContainsKey("divert") && root["divert"] is Dictionary<string, object>)
+                {
+                    Dictionary<string, object> d = (Dictionary<string, object>)root["divert"];
+                    if (d.ContainsKey("port") && d["port"] != null)
+                    {
+                        int p;
+                        if (int.TryParse(d["port"].ToString(), out p) && p > 0 && p <= 65535) return p;
+                    }
+                }
+            }
+            catch { }
+            return fallbackPort;
         }
 
         private static Dictionary<string, object> EnsureSection(Dictionary<string, object> root, string key)
@@ -2503,7 +2525,32 @@ namespace AgArmorApp
                     string io, ie;
                     int irc = CoreEngine.RunProcess("node", cli + " install --apply --force" + proxyOnlyArg + layersArg,
                         opts.InstallDir, out io, out ie, AppendRaw);
-                    if (irc != 0) throw new Exception(_ru ? "Не удалось применить слои (подробности в «Тех. лог»)." : "Layer installation failed (inspect Raw Log).");
+                    if (irc != 0)
+                    {
+                        string detail = "";
+                        string merged = (ie ?? "") + "\n" + (io ?? "");
+                        string[] lines = merged.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                        for (int li = lines.Length - 1; li >= 0; li--)
+                        {
+                            string ln = lines[li].Trim();
+                            if (ln.Contains("ERROR") || ln.Contains("blocked") || ln.Contains("locked") || ln.Contains("no-original"))
+                            {
+                                detail = " [" + (ln.Length > 90 ? ln.Substring(0, 90) + "..." : ln) + "]";
+                                break;
+                            }
+                        }
+                        throw new Exception((_ru ? "Не удалось применить слои" : "Layer installation failed") + detail + (_ru ? " (подробности в «Тех. лог»)." : " (inspect Raw Log)."));
+                    }
+
+                    int actualPort = CoreEngine.ReadProxyPort(opts.InstallDir, opts.ProxyPort);
+                    if (actualPort != opts.ProxyPort)
+                    {
+                        int prevPort = opts.ProxyPort;
+                        opts.ProxyPort = actualPort;
+                        Dispatcher.BeginInvoke(new Action(delegate { if (_txtPort != null) _txtPort.Text = actualPort.ToString(); }));
+                        AddJournalEntry("warn", _ru ? "Порт прокси смещён" : "Proxy port shifted",
+                            (_ru ? "Занятый порт " : "Busy port ") + prevPort + " -> " + actualPort, true);
+                    }
 
                     if (!opts.FreezeUpdates)
                     {

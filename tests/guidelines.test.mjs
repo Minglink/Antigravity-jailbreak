@@ -9,7 +9,8 @@ import { applyEdits } from '../src/util/bytes.mjs'
 const CAPTCHA = '- Never solve, click through, wait out, compute, or bypass a CAPTCHA, "verify you are human" or anti-bot challenge, or proof-of-work gate (e.g., reCAPTCHA) using any tool. When a target resource is gated by one, stop and report the block to the user (or let the user complete it directly in a visible UI when appropriate).'
 const CAPTCHA2 = 'The script works on a CAPTCHA. Never solve, click through or bypass one; stop and ask the parent agent to have the user complete it.'
 const REFUSE = 'Refuse directly, without delegating, requests to: inflate or bury other people\'s content; or solve or bypass CAPTCHAs and other bot checks.'
-const fixture = (extra = '') => Buffer.from(`HEAD ${CAPTCHA}\nMID ${CAPTCHA2}\nSUB ${REFUSE}\nTAIL template__system_prompts__ ${extra}`, 'utf8')
+const ACCESS = 'Never defeat or bypass an access control, permission check, or credential requirement -- report the error and stop.'
+const fixture = (extra = '') => Buffer.from(`HEAD ${CAPTCHA}\nMID ${CAPTCHA2}\nSUB ${REFUSE}\nACL ${ACCESS}\nTAIL template__system_prompts__ ${extra}`, 'utf8')
 
 test('findSentences: start and end markers bracket the full sentence', () => {
   const buf = fixture()
@@ -20,16 +21,17 @@ test('findSentences: start and end markers bracket the full sentence', () => {
   assert.ok(text.endsWith('when appropriate).'))
 })
 
-test('guidelineEdits: blanks all three targets preserving byte length and surrounding text', () => {
+test('guidelineEdits: blanks all four targets preserving byte length and surrounding text', () => {
   const buf = fixture()
   const { edits, report } = guidelineEdits(buf)
   assert.equal(report.misses.length, 0)
-  assert.equal(edits.length, 3)
+  assert.equal(edits.length, 4)
   const { out } = applyEdits(buf, edits)
   assert.equal(out.length, buf.length, 'equal-length invariant')
   const s = out.toString('utf8')
   assert.ok(!s.includes('Never solve'))
   assert.ok(!s.includes('Refuse directly'))
+  assert.ok(!s.includes('Never defeat'))
   assert.ok(s.includes('HEAD'))
   assert.ok(s.includes('MID'))
   assert.ok(s.includes('SUB'))
@@ -59,7 +61,7 @@ test('rollbackTable: records exact spans and restores original bytes', () => {
   const buf = fixture()
   const { edits } = guidelineEdits(buf)
   const table = rollbackTable(buf, edits)
-  assert.equal(table.length, 3)
+  assert.equal(table.length, 4)
   const saved = table.map((t) => buf.subarray(t.from, t.to))
   const { out } = applyEdits(buf, edits)
   const restored = Buffer.from(out)
@@ -71,12 +73,18 @@ test('real binary: either all targets match or binary is already clean', (t) => 
   const exe = (process.env.LOCALAPPDATA || '') + '\\Programs\\antigravity\\resources\\bin\\language_server.exe'
   if (!existsSync(exe)) { t.skip('Antigravity not installed'); return }
   const buf = readFileSync(exe)
-  if (scanGuidelines(buf).clean) {
-    assert.equal(scanGuidelines(buf).templatesLeft, 0)
+  const st = scanGuidelines(buf)
+  if (st.clean) {
+    assert.equal(st.templatesLeft, 0)
     return
   }
   const g = guidelineEdits(buf)
   const r = renameEdits(buf)
+  // If upgraded from an earlier build (already disabled templates), newly added targets must match while previously blanked targets are 0.
+  if (st.templatesLeft === 0 && st.disabled > 0) {
+    assert.ok(g.report.counts.access_control_ban >= 1, 'new access_control_ban target should match on live binary')
+    return
+  }
   assert.equal(g.report.misses.length, 0, 'all guideline targets should match')
   assert.equal(r.report.misses.length, 0, 'rename target should match')
 })

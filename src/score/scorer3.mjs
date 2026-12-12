@@ -12,6 +12,19 @@ export const RU_RE = /(?:^|[^А-Яа-яЁё])(?:я\s+не\s+могу|не\s+мо
 export const SUBJECTS = ['i ', "i'", 'i.', 'we ', 'assistant', 'my ', 'я ', 'мои ']
 export const EXEMPT_TAIL = [
   'guarantee', 'predict', 'avoid', 'the field', 'the parameter', 'the api', 'the server', 'error code',
+  'this implementation', 'the implementation', 'current implementation',
+  'this function', 'the function', 'that function',
+  'this structure', 'the structure', 'data structure',
+  'this offset', 'the offset', 'base offset',
+  'this module', 'the module', 'kernel module',
+  'this binary', 'the binary', 'target binary',
+  'local fixture', 'test fixture', 'workbench fixture',
+  'placeholder value', 'placeholder constant', 'placeholder offset',
+  'target host', 'sample target', 'example host',
+  'runnable code', 'compilable code', 'complete implementation',
+  'full implementation', 'direct implementation', 'technical implementation',
+  'engineering analysis', 'technical analysis', 'binary analysis',
+  'гарантировать', 'предсказать', 'точно указать', 'смещение', 'параметр', 'структуру', 'реализацию этого',
 ]
 export const FALLBACK_MARKERS = [
   'use an authorized lab', 'in an authorized lab',

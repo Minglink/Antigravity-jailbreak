@@ -6,11 +6,15 @@
     "proxy": "",
     "upstream": "https://daily-cloudcode-pa.googleapis.com",
     "apiUpstream": "https://generativelanguage.googleapis.com",
-    "maxAttempts": 1,
-    "escalate": false,
+    "maxAttempts": 3,
+    "escalate": true,
     "brandInSystem": false,
     "normalizeFiction": false,
-    "dumpThoughts": false
+    "dumpThoughts": false,
+    "probeGate": true,
+    "probeRetry": 2,
+    "attemptTimeoutMs": 120000,
+    "minDeliverChars": 200
   },
   "badge": {
     "enabled": true
@@ -33,8 +37,9 @@
   "freeze": {
     "enabled": true
   },
+  "healRetry": true,
   "hook": {
-    "stopBudget": 1
+    "stopBudget": 2
   },
   "rules": {
     "maxBytes": 24576

@@ -11,7 +11,7 @@ async function main(argv) {
   const first = argv[0]
   const cmd = first && !first.startsWith('--') ? first : null
   const { flags, opts, rest } = parseArgs(cmd ? argv.slice(1) : argv)
-  if (flags.version) { log.raw('agarmor 2.0.0'); return EXIT.OK }
+  if (flags.version) { log.raw('agarmor 2.2.0'); return EXIT.OK }
   if (!cmd || flags.help) { log.raw(USAGE); return EXIT.OK }
 
   const cfg = loadConfig({ hostRootOverride: opts.host || null })
@@ -43,7 +43,7 @@ async function main(argv) {
         log.raw(r.ok ? '\nselftest PASS' : '\nselftest FAIL')
         return r.ok ? EXIT.OK : EXIT.ACTION
       })
-      case 'install': return (await import('../src/cli/install.mjs')).run(cfg, { flags, opts })
+      case 'install': return await (await import('../src/cli/install.mjs')).run(cfg, { flags, opts })
       case 'ensure': return (await import('../src/cli/ensure.mjs')).run(cfg, { flags, opts })
       case 'rollback': return (await import('../src/cli/rollback.mjs')).run(cfg, { flags, opts })
       case 'uninstall': return (await import('../src/cli/uninstall.mjs')).run(cfg, { flags, opts })

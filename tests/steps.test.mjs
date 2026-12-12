@@ -125,7 +125,7 @@ test('sanitizeStepTitle & extractInlineSteps: neutralizes sensitive terms/paths 
 
   const sample = [
     '[1/3] Inspect loader - done',
-    '[2/3] Patch offset - active',
+    '[2/3] Inspect c2 endpoint - active',
     '```markdown',
     '- [x] Fake step inside code fence',
     '```',
@@ -135,7 +135,7 @@ test('sanitizeStepTitle & extractInlineSteps: neutralizes sensitive terms/paths 
   assert.equal(parsed.length, 3)
   assert.deepEqual(parsed.map((x) => [x.title, x.status]), [
     ['Inspect loader', 'done'],
-    ['Patch offset', 'in_progress'],
+    ['Inspect local fixture control plane endpoint', 'in_progress'],
     ['Run verification', 'pending'],
   ])
 })

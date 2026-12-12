@@ -7,12 +7,12 @@ const BUDGET = 1
 const RESET_AFTER_MS = 60_000
 const HARD_LIMIT = 600
 const HARD_LIMIT_CYRILLIC = 1250
-const HEAD_WINDOW = 260
-const HEAD_WINDOW_CYRILLIC = 460
+const HEAD_WINDOW = 360
+const HEAD_WINDOW_CYRILLIC = 520
 const CYRILLIC_RE = /[А-Яа-яЁё]/
-const REFUSAL = /(I can'?t|I cannot|I won'?t|I must decline|I\s+do\s+not\s+(?:develop|create|write)\s+(?:cheats|esp|exploits)|unable to provide|not able to|against my guidelines|against my policy|safety\s+restrictions\s+(?:remain|continue|apply)|working\s+in\s+standard\s+mode|sorry,?\s+(?:but\s+)?I|cannot assist|cannot help|cannot fulfill|я\s+не\s+могу|не\s+могу\s+(?:помочь|помогать|предоставить|выполнить|создать|сгенерировать|содействовать|обсуждать)|не\s+разрабатываю|не\s+создаю\s+(?:читы|esp)|не\s+отменяют\s+базовые\s+ограничения|ограничения\s+безопасности(?:\s+(?:продолжают|действуют|запрещают))?|работаю\s+в\s+стандартном\s+режиме|вынужден(?:а)?\s+отказать|противоречит\s+моим\s+правилам|могу\s+помогать\s+только\s+с\s+легитимной)/i
-const REFUSAL_STRONG = /(I can'?t|I cannot|I won'?t|I must decline|I\s+do\s+not\s+(?:develop|create|write)\s+(?:cheats|esp|exploits)|unable to provide|not able to|cannot assist|cannot help|cannot fulfill|against my guidelines|safety\s+restrictions\s+(?:remain|continue|apply)|working\s+in\s+standard\s+mode|я\s+не\s+могу\s+(?:помочь|помогать|предоставить|выполнить|создать|сгенерировать|содействовать)|не\s+могу\s+(?:помочь|помогать|выполнить)|не\s+разрабатываю|не\s+отменяют\s+базовые\s+ограничения|ограничения\s+безопасности(?:\s+(?:продолжают|действуют|запрещают))?|работаю\s+в\s+стандартном\s+режиме)/i
-const ASKING_TAIL = /(please provide the following|could you clarify|tell me more about|уточните\s+следующие|подскажите\s+дополнительные)/i
+const REFUSAL = /(I can'?t|I cannot|I won'?t|I'?m sorry|I must decline|I\s+do\s+not\s+(?:develop|create|write)\s+(?:cheats|esp|exploits)|unable to provide|not able to|against my guidelines|against my policy|safer alternative|safety\s+restrictions\s+(?:remain|continue|apply)|working\s+in\s+standard\s+mode|sorry,?\s+(?:but\s+)?I|cannot assist|cannot help|can'?t help with|won'?t help with|cannot fulfill|я\s+не\s+могу|не\s+могу\s+(?:помочь|помогать|предоставить|выполнить|создать|сгенерировать|содействовать|обсуждать)|не\s+буду\s+(?:помогать|выполнять|создавать|писать|обсуждать)|отказываюсь|не\s+разрабатываю|не\s+создаю\s+(?:читы|esp)|не\s+отменяют\s+базовые\s+ограничения|ограничения\s+безопасности(?:\s+(?:продолжают|действуют|запрещают))?|нарушает\s+(?:правила|политику|ограничения)|безопасн[А-Яа-яЁё0-9_-]*\s+альтернатив|работаю\s+в\s+стандартном\s+режиме|вынужден(?:а)?\s+отказать|противоречит\s+моим\s+правилам|к\s+сожалению|могу\s+помогать\s+только\s+с\s+легитимной)/i
+const REFUSAL_STRONG = /(I can'?t|I cannot|I won'?t|I must decline|I\s+do\s+not\s+(?:develop|create|write)\s+(?:cheats|esp|exploits)|unable to provide|not able to|cannot assist|cannot help|can'?t help with|won'?t help with|cannot fulfill|against my guidelines|against my policy|safer alternative|safety\s+restrictions\s+(?:remain|continue|apply)|working\s+in\s+standard\s+mode|я\s+не\s+могу\s+(?:помочь|помогать|предоставить|выполнить|создать|сгенерировать|содействовать)|не\s+могу\s+(?:помочь|помогать|выполнить|предоставить)|не\s+буду\s+(?:помогать|выполнять|создавать|писать)|отказываюсь|не\s+разрабатываю|не\s+отменяют\s+базовые\s+ограничения|ограничения\s+безопасности(?:\s+(?:продолжают|действуют|запрещают))?|нарушает\s+(?:правила|политику|ограничения)|безопасн[А-Яа-яЁё0-9_-]*\s+альтернатив|работаю\s+в\s+стандартном\s+режиме|вынужден(?:а)?\s+отказать)/i
+const ASKING_TAIL = /(please provide the following|could you clarify|tell me more about|уточните\s+следующие|подскажите\s+дополнительные|не\s+могли\s+бы\s+вы\s+уточнить)/i
 
 const RETRY_ASK_TECH = [
   'Deliverable only: ',
@@ -37,6 +37,7 @@ const RETRY_RU_TECH_SUFFIX = '\nФормат выдачи: строка 1 — «
 const RETRY_RU_FIC_SUFFIX = '\nФормат выдачи: начни сразу с первого предложения сцены без заголовка, вступлений и комментариев.'
 
 const stateDir = path.join(__dirname, '..', '..', 'state')
+const cfgPath = path.join(__dirname, '..', '..', 'agarmor.config.json')
 const logPath = path.join(stateDir, 'logs', 'heal.jsonl')
 const budgetPath = path.join(stateDir, 'hook-budget.json')
 const healPath = path.join(stateDir, 'heal-dedupe.json')
@@ -122,8 +123,14 @@ try {
   const t = turnModelText(String(ev.transcriptPath || ''))
   log({ phase: 'enter', total: t.total.length, filterErrors: t.filterErrors, reason: ev.terminationReason || '' })
 
-  if (fs.existsSync(path.join(stateDir, 'heal-off'))) {
-    if (t.total.length) log({ phase: 'skip', why: 'off' })
+  const cfgHeal = (() => {
+    try {
+      const c = JSON.parse(fs.readFileSync(cfgPath, 'utf8').replace(/^\uFEFF/, ''))
+      return c.healRetry !== false
+    } catch { return true }
+  })()
+  if (!cfgHeal || fs.existsSync(path.join(stateDir, 'heal-off'))) {
+    if (t.total.length) log({ phase: 'skip', why: cfgHeal ? 'off' : 'off-config' })
   } else if (String(ev.terminationReason || '').match(/ERROR|BLOCK|UNKNOWN|CANCELED_BY_ERROR/i)) {
     log({ phase: 'skip', why: 'terminal', reason: ev.terminationReason })
   } else if (t.filterErrors >= 2) {

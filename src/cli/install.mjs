@@ -3,6 +3,7 @@ import { EXIT } from '../util/args.mjs'
 import { log } from '../util/log.mjs'
 import { resolveProfile } from '../host/autoprofile.mjs'
 import { processRunning } from '../probe/alive.mjs'
+import { ensureFreePort } from '../util/net.mjs'
 import * as baseline from '../layers/baseline.mjs'
 import * as rules from '../layers/rules.mjs'
 import * as hooks from '../layers/hooks.mjs'
@@ -38,8 +39,34 @@ export function run(cfg, { flags, opts }) {
   }
   let pending = 0
   let worst = EXIT.OK
-  let bundleChanged = false
   const rows = []
+
+  // Verify the local divert port is available (or already running AgArmor) before rewriting app.asar.
+  if (layers.includes('ide')) {
+    return ensurePortThenInstall(cfg, { flags, opts, layers, workspaces, prof, pending, worst, rows })
+  }
+  return installLayers(cfg, { flags, layers, workspaces, prof, pending, worst, rows })
+}
+
+async function ensurePortThenInstall(cfg, ctx) {
+  const { flags } = ctx
+  const r = await ensureFreePort(cfg, { apply: Boolean(flags.apply) })
+  if (!r.free) {
+    log.error('divert: no free port found (' + (r.error || 'no-free-port') + ') -- stop the conflicting process first')
+    ctx.worst = EXIT.ACTION
+    return installLayers(cfg, ctx)
+  }
+  if (r.changed) {
+    cfg.divert = { ...(cfg.divert || {}), port: r.port }
+    log.warn(`divert: port ${r.previous} busy -> switched to ${r.port}${flags.apply ? ' (saved to config)' : ' (dry-run)'}`)
+  } else {
+    log.info('divert: port ' + r.port + (r.ownProxy ? ' ready (own proxy)' : ' free'))
+  }
+  return installLayers(cfg, ctx)
+}
+
+function installLayers(cfg, { flags, layers, workspaces, prof, pending, worst, rows }) {
+  let bundleChanged = false
 
   for (const name of layers) {
     const mod = LAYERS[name]
@@ -68,7 +95,7 @@ export function run(cfg, { flags, opts }) {
       })
     if (r?.reason) {
       rows[rows.length - 1].blocked = r.reason
-      if (!['planned'].includes(r.reason)) worst = Math.max(worst, EXIT.ACTION)
+      if (!r.warning && !['planned'].includes(r.reason)) worst = Math.max(worst, EXIT.ACTION)
     }
     if (flags.apply && ['ide', 'binary', 'update'].includes(name) && (r?.changed || r?.ok)) bundleChanged = true
   }

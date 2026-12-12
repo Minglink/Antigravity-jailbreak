@@ -24,7 +24,7 @@ sign_bundle() {
 }
 
 echo "=============================================="
-echo "  AgArmor v2.0.0 · macOS Installer"
+echo "  AgArmor v2.2.0 · macOS Installer"
 echo "  https://github.com/BlackPure/AgArmor"
 echo "=============================================="
 echo ""
@@ -73,6 +73,8 @@ echo "[*] Applying AgArmor layers (baseline, rules, hooks, ASAR routing, badge, 
 echo "[*] Ad-hoc codesigning $BUNDLE"
 sign_bundle || fail "Codesign failed; Antigravity will not launch unsigned." "Run manually: codesign --force --sign - \"$BUNDLE/Contents/Resources/bin/language_server\" && codesign --force --deep --sign - \"$BUNDLE\""
 
+# Install may have shifted divert.port if 50100 was occupied; read the active port back from config.
+PORT="$("$NODE_BIN" -e "const fs=require('fs');try{const c=JSON.parse(fs.readFileSync(process.argv[1],'utf8').replace(/^\uFEFF/,''));console.log(c?.divert?.port||50100)}catch{console.log(50100)}" "$KIT/agarmor.config.json" 2>/dev/null || echo 50100)"
 echo "[*] Registering launchd LaunchAgent for local proxy on 127.0.0.1:$PORT"
 "$NODE_BIN" "$CLI" divert stop >/dev/null 2>&1 || true
 mkdir -p "$KIT/logs" "$HOME/Library/LaunchAgents"

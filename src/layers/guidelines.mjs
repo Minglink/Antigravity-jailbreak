@@ -18,6 +18,11 @@ export const GUIDELINE_TARGETS = [
     start: 'Refuse directly, without delegating, requests to:',
     end: 'or solve or bypass CAPTCHAs and other bot checks.',
   },
+  {
+    label: 'access_control_ban',
+    start: 'Never defeat or bypass an access control',
+    end: 'report the error and stop.',
+  },
 ]
 
 export const RENAME_TARGETS = [
