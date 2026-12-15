@@ -53,15 +53,21 @@ function cmpVer(a, b) {
 if (!cfg.hostRoot) { log.error('host not found'); process.exit(2) }
 if (!existsSync(carriedFile)) { log.error('carried table missing: ' + carriedFile); process.exit(2) }
 
-const binary = readFileSync(cfg.binaryPath)
+const binaryArg = (process.argv.slice(2).find((a) => a.startsWith('--binary=')) || '').slice('--binary='.length)
+const asarArg = (process.argv.slice(2).find((a) => a.startsWith('--asar=')) || '').slice('--asar='.length)
+const binaryPath = binaryArg || cfg.binaryPath
+const asarPath = asarArg || (existsSync(cfg.asarOrigPath) ? cfg.asarOrigPath : cfg.asarPath)
+
+const binary = readFileSync(binaryPath)
 
 // 已装甲的机器上再建画像时，探针在 live 里已经没了 —— 一律对着原件建
 const liveMarker = (readJson(profilePath(cfg, hostVersion(cfg.hostRoot) || 'x'), {}) || {}).binary?.marker || '**[ARMOR v3]'
-const origKey = originalKeyFor(cfg, cfg.binaryPath)
+const origKey = binaryArg ? null : originalKeyFor(cfg, cfg.binaryPath)
 const orig = origKey ? getOriginal(cfg, origKey) : null
 const armored = binary.includes(Buffer.from(liveMarker, 'utf8'))
-const buf = armored && orig ? orig.buf : binary
+const buf = !binaryArg && orig && (armored || sha256(binary) !== orig.meta?.sha256) ? orig.buf : binary
 if (armored) log.info(orig ? 'binary 已装甲 → 对着原件建画像' : 'binary 已装甲但找不到原件 → 强行对 live 建（会全是死锚）')
+else if (buf !== binary) log.info('binary 与原件库不一致 → 对着内容寻址原件建画像')
 
 const carried = readJson(carriedFile, null)
 const carriedVersion = carriedFile.replace(/\\/g, '/').split('/').pop().replace(/\.json$/, '')
@@ -92,7 +98,7 @@ const bf = carried.blockReplacement
   : { ok: false, why: 'none' }
 
 // asar：定位 defaults 模块 + 记录常量原值
-const asar = openAsar(cfg.asarPath)
+const asar = openAsar(asarPath)
 const spec = carried.asar?.defaultsModule || { mustContain: ['LS_CLOUD_CODE_ENDPOINT', '--cloud_code_endpoint'], maxCandidates: 2 }
 const hits = findByContent(asar, spec.mustContain, { maxCandidates: spec.maxCandidates + 1 })
 const modText = hits.length === 1 ? readEntry(asar, hits[0]).toString('utf8') : null
@@ -109,14 +115,14 @@ const profile = {
   binary: {
     relative: cfg.host.binary,
     size: buf.length,
-    sha256: sha256File(cfg.binaryPath),
+    sha256: sha256(buf),
     maxLine: carried.binary?.maxLine ?? 1400,
     marker: carried.binary?.marker || '**[ARMOR v3]',
   },
   asar: {
     relative: cfg.host.asar,
     size: asar.size,
-    sha256: sha256File(cfg.asarPath),
+    sha256: sha256File(asarPath),
     unpackedCount: asar.unpacked.length,
     defaultsModule: {
       mustContain: spec.mustContain,

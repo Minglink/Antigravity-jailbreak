@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { openAsar } from '../src/host/asar/read.mjs'
-import { injectBadge, MARK, BADGE_JS, badgeJs, logoSrc, TARGET_ENTRY } from '../src/layers/badge.mjs'
+import { injectBadge, badgeBlock, MARK, BADGE_JS, badgeJs, logoSrc, TARGET_ENTRY } from '../src/layers/badge.mjs'
 import { buildAsar } from './_helpers.mjs'
 
 const asarWith = (main) => {
@@ -71,4 +71,11 @@ test('水印图：base64 资源存在且可读', () => {
 test('兼容导出：BADGE_JS 仍是字符串', () => {
   assert.equal(typeof BADGE_JS, 'string')
   assert.ok(BADGE_JS.includes('agarmor-badge'))
+})
+
+test('角标主进程 URL 匹配同时兼容 2.41.0 的 http://127.0.0.1 与旧版 https://127.0.0.1', () => {
+  const blk = badgeBlock()
+  assert.ok(blk.includes('/^https?:\\/\\/127\\.0\\.0\\.1/'), 'badgeBlock 必须放行 http 与 https')
+  assert.ok(/^https?:\/\/127\.0\.0\.1/.test('http://127.0.0.1:6502/'))
+  assert.ok(/^https?:\/\/127\.0\.0\.1/.test('https://127.0.0.1:6502/'))
 })

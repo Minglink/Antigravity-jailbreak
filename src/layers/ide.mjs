@@ -49,15 +49,18 @@ export function status(cfg, profile) {
   const loc = locateDefaultsModule(asar, spec)
   if (!loc.ok) return { layer: 'ide', pending: 1, notes: [loc.why] }
   const consts = constantsOf(readEntry(asar, loc.path).toString('utf8'))
+  const wantBase = cfg.divert?.port ? localBase(cfg) : null
   const isLocal = consts.length > 0 && consts.every((c) => c.includes('127.0.0.1:'))
+  const portMatched = !wantBase || (consts.length > 0 && consts.every((c) => c === `'${wantBase}'`))
   const mainText = readEntry(asar, '/dist/main.js')?.toString('utf8') || ''
   const badged = mainText.includes(BADGE_MARK)
   const notes = []
   if (!isLocal) notes.push('points-at-google')
+  else if (!portMatched) notes.push('port-mismatch')
   if (cfg.badge?.enabled && !badged) notes.push('badge-missing')
   if (!hasOrig && isLocal) notes.push('missing-original-backup')
   if (asar.unpacked.length === 0) notes.push('unpacked-lost')
-  return { layer: 'ide', pending: notes.length, notes, local: isLocal, badged, unpacked: asar.unpacked.length, hasOrig }
+  return { layer: 'ide', pending: notes.length, notes, local: isLocal && portMatched, badged, unpacked: asar.unpacked.length, hasOrig }
 }
 
 /** 从原件（没有就先拿当前 live 当原件，前提是 live 还没被改过）准备只读源 */

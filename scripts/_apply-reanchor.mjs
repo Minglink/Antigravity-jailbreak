@@ -6,7 +6,7 @@
 import { readFileSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { loadConfig, profilePath } from '../src/util/paths.mjs'
-import { readJson, writeJson } from '../src/util/fs.mjs'
+import { readJson, sha256, writeJson } from '../src/util/fs.mjs'
 import { lineBounds } from '../src/util/bytes.mjs'
 import { hostVersion } from '../src/util/paths.mjs'
 import { applyAccepted, saveProfile } from '../src/host/reanchor/accept.mjs'
@@ -23,18 +23,20 @@ const path = profilePath(cfg, version)
 // --rebuild：从 carried 表重新生成画像再打桶（幂等，可反复迭代）
 if (process.argv.includes('--rebuild')) {
   rmSync(path, { force: true })
-  execFileSync(process.execPath, ['scripts/build-profile.mjs'], { stdio: 'inherit' })
+  const extra = process.argv.slice(2).filter((a) => a.startsWith('--from=') || a.startsWith('--binary=') || a.startsWith('--asar='))
+  execFileSync(process.execPath, ['scripts/build-profile.mjs', ...extra], { stdio: 'inherit' })
 }
 const profile = readJson(path, null)
 if (!profile) { console.error('no profile: ' + path); process.exit(2) }
 
 // 校验永远对着原件（装甲过的 live 文件里探针已经没了）
+const binaryArg = (process.argv.slice(2).find((a) => a.startsWith('--binary=')) || '').slice('--binary='.length)
 const marker = profile?.binary?.marker || '**[ARMOR v3]'
-const live = readFileSync(cfg.binaryPath)
-const origKey = originalKeyFor(cfg, cfg.binaryPath)
+const live = readFileSync(binaryArg || cfg.binaryPath)
+const origKey = binaryArg ? null : originalKeyFor(cfg, cfg.binaryPath)
 const orig = origKey ? getOriginal(cfg, origKey) : null
-const buf = live.includes(Buffer.from(marker, 'utf8')) && orig ? orig.buf : live
-console.log(buf === live ? '校验基线：live（未装甲）' : '校验基线：内容寻址原件（已装甲，比对原件）')
+const buf = !binaryArg && orig && (live.includes(Buffer.from(marker, 'utf8')) || sha256(live) !== orig.meta?.sha256) ? orig.buf : live
+console.log(buf === live ? '校验基线：' + (binaryArg || 'live（未装甲）') : '校验基线：内容寻址原件（比对原件）')
 
 const count = (s) => {
   const b = Buffer.from(s, 'utf8')

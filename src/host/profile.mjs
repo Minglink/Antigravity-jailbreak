@@ -53,7 +53,7 @@ export function shapeGate(cfg, profile, buf) {
 
   const plan = require_plan(buf, profile)
   const total = plan.total
-  const pending = plan.accomplished
+  const pending = armored ? (plan.covered ?? 0) : plan.accomplished
 
   let shape
   if (foreignStrict.length) shape = 'foreign-armor'

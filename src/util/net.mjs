@@ -31,15 +31,30 @@ export async function findFreePort(start, tries = 40, host = '127.0.0.1') {
   return null
 }
 
+/** 探测该端口上是不是自家 agarmor divert 代理（避免重复安装时把自家端口误判成第三方占用导致端口漂移） */
+export async function isOwnDivert(port, host = '127.0.0.1', timeoutMs = 700) {
+  try {
+    const ac = new AbortController()
+    const t = setTimeout(() => ac.abort(), timeoutMs)
+    t.unref && t.unref()
+    try {
+      const r = await fetch(`http://${host}:${port}/__agarmor_alive`, { signal: ac.signal })
+      return r.ok && (await r.text()).trim() === 'ok'
+    } finally { clearTimeout(t) }
+  } catch { return false }
+}
+
 /**
  * 保证 divert 端口可用：
  *  - 配置值空闲 → { port, changed:false }
- *  - 被占用 → 顺延到空闲端口；apply 时把新端口写回 agarmor.config.json（UTF-8 无 BOM）
+ *  - 被自家 agarmor 代理占用 → 复用原端口 { port, changed:false, reused:true }
+ *  - 被第三方占用 → 顺延到空闲端口；apply 时把新端口写回 agarmor.config.json（UTF-8 无 BOM）
  *  - 一个都找不到 → { port:null, error }
  */
 export async function ensureFreePort(cfg, { apply = false, host = '127.0.0.1' } = {}) {
   const want = Number(cfg.divert?.port ?? 50100)
   if (await portFree(want, host)) return { port: want, changed: false, free: true }
+  if (await isOwnDivert(want, host)) return { port: want, changed: false, free: true, reused: true }
   const next = await findFreePort(want + 1, 40, host)
   if (!next) return { port: null, changed: false, free: false, error: 'no-free-port' }
   if (apply) {

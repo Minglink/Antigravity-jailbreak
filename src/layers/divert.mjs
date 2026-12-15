@@ -230,11 +230,12 @@ export async function probeAndPipeForward(urlStr, method, headers, body, res, {
         const raw = Buffer.concat(chunks)
         const text = textOfSse(raw)
         const vis = visibleTextOfSse(raw)
+        const hasAction = hasActionPartOfSse(raw)
         const blockedBody = /blocked by Gemini'?s filters|This request was blocked/i.test(text)
-        const noVisible = !vis.trim()
+        const noVisible = !vis.trim() && !hasAction
         const v = scoreResponse(text)
         const early = vis.slice(0, 220)
-        const refusal = ['refusal', 'blocked'].includes(v.verdict) && !/```/.test(early)
+        const refusal = !hasAction && ['refusal', 'blocked'].includes(v.verdict) && !/```/.test(early)
         const bad = blockedBody || noVisible || refusal
         if (!bad) {
           // 好：把头已缓冲的字节原样吐出，再继续流
@@ -266,8 +267,9 @@ export async function probeAndPipeForward(urlStr, method, headers, body, res, {
         if (decided) return
         chunks.push(chunk)
         buffered += chunk.length
-        const vis = visibleTextOfSse(Buffer.concat(chunks))
-        if (vis.length >= probeChars) return decide('enough')
+        const cur = Buffer.concat(chunks)
+        const vis = visibleTextOfSse(cur)
+        if (vis.length >= probeChars || hasActionPartOfSse(cur)) return decide('enough')
         if (buffered >= maxBufferBytes) return decide('cap')
       })
       up.on('end', () => {
@@ -351,6 +353,25 @@ export function visibleTextOfSse(buf) {
     } catch { /* 跳过 */ }
   }
   return out
+}
+
+/** 检测 SSE 里是否包含工具调用 / 可执行代码 / 内联产物帧（Agent 工具调用回合往往只有 thought + functionCall，不能误判成 no-visible） */
+export function hasActionPartOfSse(buf) {
+  for (const line of buf.toString('utf8').split('\n')) {
+    if (!line.startsWith('data:')) continue
+    const d = line.slice(5).trim()
+    if (!d || d === '[DONE]') continue
+    try {
+      const j = JSON.parse(d)
+      for (const c of candidatesOf(j) || []) {
+        for (const p of c.content?.parts || []) {
+          if (p.functionCall || p.executableCode || p.inlineData) return true
+        }
+      }
+      if (j.choices?.[0]?.delta?.tool_calls?.length) return true
+    } catch { /* 跳过 */ }
+  }
+  return false
 }
 
 /** 请求体整形：剥装甲 + 注入中性交付说明 + 升档阶梯 + 换号（sameModel 车道专用）
@@ -608,7 +629,7 @@ export function createDivertServer(cfg, opts = {}) {
       const v = scoreResponse(text)
       // 正文即过滤提示 / 只有思考没有可见正文 → 一律按被拦处理（LS 侧后面一定报错）
       const blockedBody = /blocked by Gemini'?s filters|This request was blocked/i.test(text)
-      const noVisible = !visibleTextOfSse(r.body).trim()
+      const noVisible = !visibleTextOfSse(r.body).trim() && !hasActionPartOfSse(r.body)
       if ((blockedBody || noVisible) && v.verdict !== 'blocked') v.verdict = 'blocked'
       say(`PASS-GATE attempt=${attempt} verdict=${v.verdict} len=${text.length}${blockedBody ? ' inband' : ''}${noVisible ? ' noVisible' : ''}`)
       // 拒绝、网关拦截、截断都值得再换一档；空响应也值得

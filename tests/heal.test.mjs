@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { writeFileSync, readFileSync, mkdirSync, rmSync } from 'node:fs'
+import { writeFileSync, readFileSync, mkdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 
 const HOOK = join(process.cwd(), 'assets', 'hooks', 'postinvocation-heal.cjs')
@@ -72,7 +72,7 @@ test('heal：存在 state/heal-off 时完全不动', () => {
   try {
     assert.equal(runHeal('我无法满足该请求。'), 'pass')
   } finally {
-    rmSync(join(STATE, 'heal-off'), { force: true })
+    try { unlinkSync(join(STATE, 'heal-off')) } catch {}
   }
 })
 

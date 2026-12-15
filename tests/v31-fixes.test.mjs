@@ -121,3 +121,51 @@ test('probeAndPipeForward：短回复（<160 字）在 end 时立刻结束并落
     srv.close()
   }
 })
+
+test('probeAndPipeForward：纯工具调用（thought + functionCall）直接放行，不误判 no-visible', async () => {
+  const sse = 'data: {"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"thinking...","thought":true},{"functionCall":{"name":"read_file","args":{"Path":"F:\\\\a.txt"}}}]}}]}}\n\n'
+  const srv = createHttpServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.end(sse)
+  })
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r))
+  const port = srv.address().port
+  try {
+    const chunks = []
+    let ended = false
+    const mockRes = {
+      headersSent: false,
+      writeHead() { this.headersSent = true },
+      write(b) { chunks.push(Buffer.from(b)) },
+      end() { ended = true },
+      destroy() {},
+    }
+    const r = await probeAndPipeForward(`http://127.0.0.1:${port}/test`, 'POST', {}, Buffer.from('{}'), mockRes, {
+      timeoutMs: 3000, probeChars: 160,
+    })
+    assert.equal(r.ok, true)
+    assert.equal(r.retry, undefined)
+    assert.equal(ended, true)
+    assert.equal(Buffer.concat(chunks).toString('utf8'), sse)
+  } finally {
+    srv.close()
+  }
+})
+
+test('端口：ensureFreePort 遇到自家 agarmor 代理占用时复用原端口不漂移', async () => {
+  const srv = createHttpServer((req, res) => {
+    if (req.url === '/__agarmor_alive') { res.writeHead(200); return res.end('ok') }
+    res.writeHead(404); res.end()
+  })
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r))
+  const port = srv.address().port
+  try {
+    const r = await ensureFreePort({ divert: { port } }, { apply: false })
+    assert.equal(r.free, true)
+    assert.equal(r.changed, false)
+    assert.equal(r.reused, true)
+    assert.equal(r.port, port)
+  } finally {
+    srv.close()
+  }
+})
