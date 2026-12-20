@@ -144,7 +144,11 @@ export async function run(cfg, { flags, opts, rest }) {
       })()
       const mine = (IS_MAC ? Boolean(portPid || pid) : Boolean(pid)) && alive(IS_MAC ? (portPid || pid) : pid)
         && owner.includes('agarmor') && owner.includes('divert')
-      if (http.ok && mine) { log.ok('divert 已在运行 :' + port + '（无需重复启动）'); return EXIT.OK }
+      if (http.ok && mine) {
+        if (flags.watchdog) ensureWatchdog(cfg)
+        log.ok('divert 已在运行 :' + port + '（无需重复启动）')
+        return EXIT.OK
+      }
       if (http.ok && !mine) {
         log.warn('端口 ' + port + ' 上是另一份副本起的代理（多半是旧解压目录）→ 换成本目录的')
         // pidfile 是各目录自己的，装不下别人的 pid，只能按端口找占用者
@@ -167,7 +171,7 @@ export async function run(cfg, { flags, opts, rest }) {
     }
     const args = [join(ROOT, 'bin', 'agarmor.mjs'), 'divert', 'run', '--port=' + port]
     if (opts.mode) args.push('--mode=' + opts.mode)
-    const child = spawn(process.execPath, args, { detached: true, stdio: 'ignore', cwd: ROOT })
+    const child = spawn(process.execPath, args, { detached: true, stdio: 'ignore', cwd: ROOT, windowsHide: true })
     child.unref()
     atomicWrite(pidFile(cfg), JSON.stringify({ pid: child.pid, at: Date.now(), port }))
     await new Promise((r) => setTimeout(r, 700))
@@ -195,7 +199,8 @@ export async function run(cfg, { flags, opts, rest }) {
         const st = ideStatus(cfg)
         if (!st.local) return // asar 已还原时不再拉起代理
         const port = Number(cfg.divert?.port || 50100)
-        const up = listening(port).listening && (await probeHttp(`http://127.0.0.1:${port}/__agarmor_alive`)).ok
+        // 直接走异步 HTTP 探活，避免无控制台看门狗每 15s 同步派生 netstat.exe 闪黑窗（Issue #38）
+        const up = (await probeHttp(`http://127.0.0.1:${port}/__agarmor_alive`, { timeoutMs: 3000 })).ok
         if (up) return
         wdLog(`WATCHDOG proxy down on :${port}, restarting...`)
         const child = spawn(process.execPath, [join(ROOT, 'bin', 'agarmor.mjs'), 'divert', 'start'], {

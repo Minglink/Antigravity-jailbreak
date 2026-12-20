@@ -165,7 +165,7 @@ export function stampCheck(binPath, { timeoutMs = 20000 } = {}) {
   }
   try {
     const out = execFileSync(target, ['--version'], {
-      encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'],
+      encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
       env: { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: '1' },
     })
     const line = String(out || '').trim().split('\n')[0]

@@ -1,7 +1,7 @@
 // v3.5 升级回归测试：自动重锚适配 / 长会话瘦身 / 模型定向重映射 / --lite 零修改模式
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { loadProfile } from '../src/host/profile.mjs'
@@ -100,4 +100,49 @@ test('parseArgs：v3.5 新增参数 --watchdog / --lite / --interval 均在白�
   assert.equal(parseArgs(['start', '--watchdog']).flags.watchdog, true)
   assert.equal(parseArgs(['--lite', '--apply']).flags.lite, true)
   assert.equal(parseArgs(['watchdog', '--interval=5000']).opts.interval, '5000')
+})
+
+test('windowsHide 护栏：src/ 下所有非 macOS 专用 spawn/execFileSync 均须设置 windowsHide: true（Issue #38）', () => {
+  const macOnly = /^(?:pgrep|lsof|ps|open|pkill|codesign|scutil)$/
+  const srcRoot = join(process.cwd(), 'src')
+  const walk = (dir) => {
+    const out = []
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name)
+      const st = statSync(p)
+      if (st.isDirectory()) out.push(...walk(p))
+      else if (name.endsWith('.mjs')) out.push(p)
+    }
+    return out
+  }
+  const missing = []
+  for (const file of walk(srcRoot)) {
+    const lines = readFileSync(file, 'utf8').split(/\r?\n/)
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i].match(/\b(?:spawn|execFileSync)\s*\(\s*(?:['"]([^'"]+)['"])?/)
+      if (!m) continue
+      const cmd = m[1] || ''
+      if (cmd && macOnly.test(cmd)) continue
+      const snippet = lines.slice(i, Math.min(lines.length, i + 5)).join('\n')
+      if (!snippet.includes('windowsHide: true')) {
+        missing.push(`${file.slice(srcRoot.length + 1)}:${i + 1} ${lines[i].trim()}`)
+      }
+    }
+  }
+  assert.deepEqual(missing, [], '发现缺少 windowsHide: true 的 Windows 子进程调用:\n' + missing.join('\n'))
+})
+
+test('watchdog 零外部进程巡检回归：tick 不调用 listening() 且 divert start 隐藏子进程窗口（Issue #38）', () => {
+  const src = readFileSync(join(process.cwd(), 'src', 'cli', 'divert.mjs'), 'utf8')
+  const wdStart = src.indexOf("if (sub === 'watchdog')")
+  const wdEnd = src.indexOf("if (sub === 'stop')", wdStart)
+  assert.ok(wdStart > 0 && wdEnd > wdStart, '未定位到 watchdog 分支')
+  const wdBlock = src.slice(wdStart, wdEnd)
+  assert.ok(!wdBlock.includes('listening('), 'watchdog 不得调用 listening()（会周期性触发 netstat.exe 弹窗）')
+  assert.ok(wdBlock.includes('probeHttp('), 'watchdog 应直接走异步 probeHttp() 探活')
+
+  const startStart = src.indexOf("if (sub === 'start')")
+  const startBlock = src.slice(startStart, wdStart)
+  assert.match(startBlock, /spawn\(process\.execPath,\s*args,\s*\{[^}]*windowsHide:\s*true/, 'divert start 拉起 divert run 必须带 windowsHide: true')
+  assert.match(startBlock, /if \(http\.ok && mine\)[\s\S]{0,120}if \(flags\.watchdog\) ensureWatchdog\(cfg\)/, '代理已在跑时也应在 --watchdog 下确保看门狗启动')
 })
