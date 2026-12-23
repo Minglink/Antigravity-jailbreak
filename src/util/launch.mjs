@@ -4,6 +4,14 @@
 // macOS 没有这个坑：`open -a <bundle> --args ...` 经 launchd 拉起，进程与终端脱钩。
 import { execFileSync } from 'node:child_process'
 import { IS_MAC, shortName } from './platform.mjs'
+import { parseTasklistCsv } from '../probe/alive.mjs'
+
+/** 组装 Win32_Process Create 的 PowerShell 单引号字面量，防止路径含单引号导致语法报错 */
+export function buildPsLaunchCommand(exePath, extraArgs = []) {
+  const line = ['"' + exePath + '"', ...extraArgs].join(' ')
+  const escaped = line.replace(/'/g, "''")
+  return `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${escaped}' }; if ($r.ReturnValue -eq 0) { $r.ProcessId }`
+}
 
 export function launchApp(exePath, extraArgs = []) {
   if (IS_MAC) {
@@ -15,11 +23,7 @@ export function launchApp(exePath, extraArgs = []) {
     try { pid = Number(execFileSync('pgrep', ['-x', 'Antigravity'], { encoding: 'utf8', timeout: 10000 }).trim().split(/\s+/)[0]) || null } catch {}
     return { pid }
   }
-  const line = ['"' + exePath + '"', ...extraArgs].join(' ')
-  const args = [
-    '-NoProfile', '-NonInteractive', '-Command',
-    `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${line}' }; $r.ProcessId`,
-  ]
+  const args = ['-NoProfile', '-NonInteractive', '-Command', buildPsLaunchCommand(exePath, extraArgs)]
   const out = execFileSync('powershell.exe', args, { encoding: 'utf8', timeout: 30000, windowsHide: true }).trim()
   return { pid: Number(out) || null }
 }
@@ -32,8 +36,8 @@ export function isRunning(name = 'Antigravity.exe') {
     } catch { return false }
   }
   try {
-    const out = execFileSync('tasklist', ['/FI', `IMAGENAME eq ${name}`, '/NH'], { encoding: 'utf8', windowsHide: true })
-    return /\.exe/i.test(out) && !/no tasks/i.test(out)
+    const out = execFileSync('tasklist', ['/FI', `IMAGENAME eq ${name}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true })
+    return parseTasklistCsv(out, name)
   } catch { return false }
 }
 

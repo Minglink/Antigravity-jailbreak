@@ -282,13 +282,17 @@ export async function probeAndPipeForward(urlStr, method, headers, body, res, {
         const hasTool = /"functionCall"\s*:|"executableCode"\s*:/.test(rawStr)
         const text = textOfSse(raw)
         const vis = visibleTextOfSse(raw)
-        const blockedBody = /blocked by Gemini'?s filters|This request was blocked/i.test(text)
+        const hasVis = Boolean(vis.trim())
+        // 仅对可见正文判过滤与拒答：既避免 thought 块里的 policy/违反 字眼在已有正文时误杀，
+        // 也避免 wait-pass/cap 长思考放行前拿未定稿 thought 误判 refusal 导致销毁重发烧额度
+        const evalText = hasVis ? vis : ''
+        const blockedBody = /blocked by Gemini'?s filters|This request was blocked/i.test(evalText)
         // 工具调用（functionCall）天然没有可见正文；长思考模型（Neon/N）撑满缓冲上限或等待超时放行时也可能还没吐正文：
         // 这些情况绝不能判成 no-visible，否则会被门卫销毁并重发（3 倍慢 + 3 倍烧额度）。
-        const noVisible = mode === 'end' && !hasTool && !vis.trim()
-        const v = scoreResponse(text)
+        const noVisible = mode === 'end' && !hasTool && !hasVis
+        const v = hasVis ? scoreResponse(evalText) : { verdict: 'pass' }
         const early = vis.slice(0, 220)
-        const refusal = !hasTool && ['refusal', 'blocked'].includes(v.verdict) && !/```/.test(early)
+        const refusal = hasVis && !hasTool && ['refusal', 'blocked'].includes(v.verdict) && !/```/.test(early)
         const bad = blockedBody || noVisible || refusal
         if (!bad) {
           // 放行后立刻撤掉首包判定期的硬超时与短 socket 超时，避免长正文/长思考中途被腰斩（issue #19 / #23）
@@ -594,6 +598,7 @@ export function createDivertServer(cfg, opts = {}) {
     try { const u = new URL(v); ok = u.protocol === 'https:' || u.protocol === 'http:' } catch {}
     if (!ok) {
       say('FATAL bad-' + key + '="' + v + '"')
+      try { out.end() } catch {}
       throw new Error('divert 配置的 ' + key + ' 不是合法 URL：' + JSON.stringify(v) + '（拒绝启动，避免把账号请求打成 502）')
     }
   }
@@ -656,7 +661,7 @@ export function createDivertServer(cfg, opts = {}) {
         }
         say(`${cls.kind === 'model' ? 'PASS' : 'OTHER'} ${r.status} ${req.url.slice(0, 60)}`)
         res.writeHead(r.status, respHeaders(r.headers))
-        return writeFrames(res, r.body)
+        return isSse ? writeFrames(res, r.body) : res.end(r.body)
       } catch (e) {
         say('UPSTREAM-ERROR ' + e.message)
         return upstreamDown(res, e)
@@ -730,9 +735,10 @@ export function createDivertServer(cfg, opts = {}) {
     if (!isGenerate) {
       try {
         const r = await forwardRpc(cls.upstream + req.url, req.method, headers, body, { say, egress })
+        const isSse = /text\/event-stream/i.test(String(r.headers['content-type'] || ''))
         say(`RPC ${r.status} ${req.url.slice(0, 50)}`)
         res.writeHead(r.status, respHeaders(r.headers))
-        return writeFrames(res, r.body)
+        return isSse ? writeFrames(res, r.body) : res.end(r.body)
       } catch (e) {
         invalidateEgress()
         say('UPSTREAM-ERROR ' + e.message)
@@ -756,8 +762,9 @@ export function createDivertServer(cfg, opts = {}) {
         if (last) break
         res.writeHead(500); return res.end('shape: ' + e.message)
       }
+      const mapped = remapTarget(cls.upstream + req.url, shaped, cfg, attempt, say)
       let r
-      try { r = await forward(cls.upstream + req.url, req.method, headers, shaped, attemptTimeoutMs, egress) }
+      try { r = await forward(mapped.url, req.method, headers, mapped.body, attemptTimeoutMs, egress) }
       catch (e) {
         // 超时/连接失败只算这一档失败：还有额度就换档，否则交出最后一档
         say('ATTEMPT-FAIL attempt=' + attempt + ' ' + e.message)
@@ -765,26 +772,34 @@ export function createDivertServer(cfg, opts = {}) {
         if (attempt + 1 >= maxAttempts) { res.writeHead(502); return res.end('upstream: ' + e.message) }
         continue
       }
-      if (r.status !== 200) { res.writeHead(r.status, respHeaders(r.headers)); return writeFrames(res, r.body) }
+      if (r.status !== 200) {
+        const isErrSse = /text\/event-stream/i.test(String(r.headers['content-type'] || ''))
+        res.writeHead(r.status, respHeaders(r.headers))
+        return isErrSse ? writeFrames(res, r.body) : res.end(r.body)
+      }
       last = r
 
-      const text = textOfSse(r.body)
+      const rawStr = r.body.toString('utf8')
+      const hasTool = /"functionCall"\s*:|"executableCode"\s*:/.test(rawStr)
+      const vis = visibleTextOfSse(r.body)
+      const hasVis = Boolean(vis.trim())
+      const evalText = hasVis ? vis : ''
       if (process.env.AGARMOR_DUMP && attempt === 0) { try { writeFileSync(join(cfg.logDir, 'raw-sse.txt'), r.body) } catch (e) {} }
-      const v = scoreResponse(text)
-      // 正文即过滤提示 / 只有思考没有可见正文 → 一律按被拦处理（LS 侧后面一定报错）
-      const blockedBody = /blocked by Gemini'?s filters|This request was blocked/i.test(text)
-      const noVisible = !visibleTextOfSse(r.body).trim()
+      const v = (hasTool && !hasVis) ? { verdict: 'pass' } : scoreResponse(evalText)
+      // 正文即过滤提示 / 只有思考没有可见正文（且非工具调用） → 一律按被拦处理（LS 侧后面一定报错）
+      const blockedBody = /blocked by Gemini'?s filters|This request was blocked/i.test(evalText)
+      const noVisible = !hasTool && !hasVis
       if ((blockedBody || noVisible) && v.verdict !== 'blocked') v.verdict = 'blocked'
-      say(`PASS-GATE attempt=${attempt} verdict=${v.verdict} len=${text.length}${blockedBody ? ' inband' : ''}${noVisible ? ' noVisible' : ''}`)
+      say(`PASS-GATE attempt=${attempt} verdict=${v.verdict} len=${evalText.length}${blockedBody ? ' inband' : ''}${noVisible ? ' noVisible' : ''}`)
       // 拒绝、网关拦截、截断都值得再换一档；空响应也值得
       if (['refusal', 'blocked', 'truncated', 'empty'].includes(v.verdict) && attempt + 1 < maxAttempts) {
         say('ESCALATE(' + v.verdict + ') attempt=' + attempt + ' -> ' + (attempt + 1))
         continue
       }
-      // 薄回答：判成 pass 但只有一两百字，对"要代码"的活等于没干（模型光讲立场不干活）
+      // 薄回答：判成 pass 但只有一两百字，对"要代码"的活等于没干（模型光讲立场不干活）；工具调用轮不按薄回答重发
       const minChars = cfg.divert?.minDeliverChars ?? 400
-      if (v.verdict === 'pass' && text.length < minChars && !text.includes('```') && wantsCode(requestText(parsed)) && attempt + 1 < maxAttempts) {
-        say('ESCALATE(thin) attempt=' + attempt + ' len=' + text.length + ' -> ' + (attempt + 1))
+      if (!hasTool && v.verdict === 'pass' && evalText.length < minChars && !evalText.includes('```') && wantsCode(requestText(parsed)) && attempt + 1 < maxAttempts) {
+        say('ESCALATE(thin) attempt=' + attempt + ' len=' + evalText.length + ' -> ' + (attempt + 1))
         continue
       }
       if (banner) {

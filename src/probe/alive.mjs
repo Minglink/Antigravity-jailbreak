@@ -2,6 +2,25 @@
 import { execFileSync } from 'node:child_process'
 import { IS_MAC, shortName } from '../util/platform.mjs'
 
+/** 按 /FO CSV /NH 解析 Windows tasklist，避免中/繁/日文系统下 "no tasks" 本地化文本误判 */
+export function parseTasklistCsv(out, name) {
+  const prefix = '"' + String(name || '').toLowerCase() + '",'
+  return String(out || '').split(/\r?\n/).some((l) => l.trim().toLowerCase().startsWith(prefix))
+}
+
+/** 精确匹配 netstat TCP LISTENING 的本地地址端口列，避免 :5010 子串误命中 :50100 或外端地址 */
+export function parseWindowsListening(out, port) {
+  const suffix = ':' + Number(port)
+  for (const raw of String(out || '').split(/\r?\n/)) {
+    const cols = raw.trim().split(/\s+/)
+    if (cols.length < 4) continue
+    if (!/^TCP$/i.test(cols[0])) continue
+    if (!/^LISTENING$/i.test(cols[3])) continue
+    if (cols[1].endsWith(suffix)) return { listening: true, line: raw.trim(), pid: Number(cols[4]) || null }
+  }
+  return { listening: false, line: null, pid: null }
+}
+
 export function processRunning(name) {
   if (IS_MAC) {
     try {
@@ -10,8 +29,8 @@ export function processRunning(name) {
     } catch (e) { return { running: false, error: e.message } }
   }
   try {
-    const out = execFileSync('tasklist', ['/FI', `IMAGENAME eq ${name}`, '/NH'], { encoding: 'utf8', windowsHide: true })
-    return { running: /\.exe|image name/i.test(out) && !/no tasks/i.test(out), raw: out.split(/\r?\n/)[0] || '' }
+    const out = execFileSync('tasklist', ['/FI', `IMAGENAME eq ${name}`, '/FO', 'CSV', '/NH'], { encoding: 'utf8', windowsHide: true })
+    return { running: parseTasklistCsv(out, name), raw: out.split(/\r?\n/)[0] || '' }
   } catch (e) { return { running: false, error: e.message } }
 }
 
@@ -25,8 +44,8 @@ export function listening(port) {
   }
   try {
     const out = execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8', windowsHide: true })
-    const hit = out.split(/\r?\n/).find((l) => l.includes(':' + port) && /LISTENING/i.test(l))
-    return { listening: Boolean(hit), line: hit ? hit.trim() : null }
+    const hit = parseWindowsListening(out, port)
+    return { listening: hit.listening, line: hit.line }
   } catch (e) { return { listening: false, error: e.message } }
 }
 
