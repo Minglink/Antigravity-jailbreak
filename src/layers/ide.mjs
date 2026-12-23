@@ -8,7 +8,7 @@ import { openAsar, readEntry } from '../host/asar/read.mjs'
 import { packAsar, assertCanPack } from '../host/asar/pack.mjs'
 import { verifyPacked } from '../host/asar/verify.mjs'
 import { locateDefaultsModule, rewriteEndpoints, constantsOf } from '../host/asar/rewrite.mjs'
-import { injectBadge, MARK as BADGE_MARK } from './badge.mjs'
+import { injectBadge, badgeMatchesWatermark, MARK as BADGE_MARK } from './badge.mjs'
 
 const localBase = (cfg) => `http://127.0.0.1:${cfg.divert.port}`
 
@@ -56,10 +56,12 @@ export function status(cfg, profile) {
   const localAnyPort = consts.length > 0 && consts.every((c) => c.includes('127.0.0.1:'))
   const mainText = readEntry(asar, '/dist/main.js')?.toString('utf8') || ''
   const badged = mainText.includes(BADGE_MARK)
+  const wantWm = cfg.watermark?.enabled === true
   const notes = []
   if (!isLocal && localAnyPort) notes.push('port-drift')
   else if (!isLocal) notes.push('points-at-google')
   if (cfg.badge?.enabled && !badged) notes.push('badge-missing')
+  else if (cfg.badge?.enabled && badged && !badgeMatchesWatermark(mainText, wantWm)) notes.push('watermark-drift')
   if (!hasOrig && isLocal) notes.push('missing-original-backup')
   if (asar.unpacked.length === 0) notes.push('unpacked-lost')
   return { layer: 'ide', pending: notes.length, notes, local: isLocal, badged, unpacked: asar.unpacked.length, hasOrig }
