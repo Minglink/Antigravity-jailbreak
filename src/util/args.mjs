@@ -1,10 +1,10 @@
 // 参数：只认白名单，未知参数报错（防止 --aply 这种静默拼错）
 export const FLAGS = new Set([
   'apply', 'json', 'force', 'force-foreign', 'dry', 'with-acl', 'clean', 'with-hosts',
-  'help', 'version', 'all', 'verbose', 'watchdog', 'lite',
+  'help', 'version', 'all', 'verbose', 'watchdog', 'lite', 'accept-all', 'freeze-baseline',
 ])
 export const OPTS = new Set([
-  'layer', 'workspaces', 'attempts', 'target', 'gate-mode', 'accept', 'accept-all',
+  'layer', 'workspaces', 'attempts', 'target', 'gate-mode', 'accept',
   'dir', 'out', 'host', 'patches', 'limit', 'mode', 'port', 'id', 'cdp', 'interval', 'app',
 ])
 

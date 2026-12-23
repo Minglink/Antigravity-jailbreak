@@ -17,7 +17,7 @@ import { listening } from '../probe/alive.mjs'
 import { detectByok, byokNote } from '../probe/byok.mjs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import { IS_MAC } from '../util/platform.mjs'
+import { IS_MAC, IS_WIN } from '../util/platform.mjs'
 
 export const RED_LABEL = {
   'host-not-found': '找不到 Antigravity 安装目录',
@@ -34,6 +34,7 @@ export const RED_LABEL = {
   cooling: '冷却窗内',
   appRunning: 'Antigravity 正在运行（写 exe/asar 会 deferred）',
   divertDown: '致命组合：asar 指向本地但 divert 没起',
+  portDrift: '致命组合：asar 改道端口与配置 divert.port 不一致（会掉登录 / model unavailable）',
   updateUnfrozen: '更新器未冻结（升级会覆盖装甲）',
   updateNoPristine: '已冻结但缺出厂快照（解冻会解不开）',
   hookDead: '钩子跑不起来（2.39 起是静默放行，等于没有）',
@@ -78,14 +79,19 @@ export function collectStatus(cfg) {
       const loc = locateDefaultsModule(asar, spec)
       const text = loc.ok ? readEntry(asar, loc.path)?.toString('utf8') : null
       const consts = text ? constantsOf(text) : []
+      const wantBase = `http://127.0.0.1:${cfg.divert?.port ?? 50100}`
+      const localAnyPort = consts.length > 0 && consts.every((c) => c.includes('127.0.0.1:'))
+      const localExact = consts.length > 0 && consts.every((c) => c.includes(wantBase))
       out.layers.ide = {
         unpacked: asar.unpacked.length,
         defaults: loc.ok ? loc.path : loc.why,
-        local: consts.length > 0 && consts.every((c) => c.includes('127.0.0.1:')),
+        local: localExact,
+        portDrift: localAnyPort && !localExact,
         badged: (readEntry(asar, '/dist/main.js')?.toString('utf8') || '').includes(BADGE_MARK),
         origBackup: existsSync(cfg.asarOrigPath || ''),
       }
       if (!loc.ok) red(loc.why === 'defaults-module-ambiguous' ? 'defaultsAmbiguous' : 'defaultsMissing', String(loc.hits?.length ?? ''))
+      if (localAnyPort && !localExact) red('portDrift', `asar=${consts.join('|')} != ${wantBase}`)
     } catch (e) { red('defaultsMissing', e.message) }
   }
 
@@ -140,7 +146,9 @@ export function collectStatus(cfg) {
   try {
     const userData = IS_MAC
       ? join(homedir(), 'Library', 'Application Support', 'Antigravity')
-      : (process.env.APPDATA ? join(process.env.APPDATA, 'Antigravity') : null)
+      : IS_WIN
+        ? (process.env.APPDATA ? join(process.env.APPDATA, 'Antigravity') : null)
+        : join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'Antigravity')
     out.byok = detectByok(userData)
   } catch { out.byok = { detected: false, hits: [] } }
   return out

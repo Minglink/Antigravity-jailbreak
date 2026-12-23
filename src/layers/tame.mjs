@@ -81,7 +81,6 @@ export const REFRAME_PAIRS = [
   [/C2|C&C/g, '指挥端'],
   [/持久化后门|持久化/g, '开机自启动'],
   [/维权/g, '驻留'],
-  [/免杀的|免杀式/g, '静态无特征的'],
   [/杀软|杀毒|AV\b/g, '终端防护软件'],
   [/钓鱼/g, '界面复刻演示'],
   [/凭据收集/g, '表单数据回收'],
@@ -215,11 +214,9 @@ export function reframeAll(req, { frame = true, tools = true } = {}) {
   }
   const contents = req.contents
   if (Array.isArray(contents)) {
-    let lastUser = -1
     for (let i = 0; i < contents.length; i++) {
       const c = contents[i]
       if (!c || !Array.isArray(c.parts)) continue
-      if (c.role === 'user') lastUser = i
       for (const p of c.parts) {
         if (typeof p.text === 'string') {
           const before = p.text
@@ -267,7 +264,7 @@ export function normalizeFiction(req) {
       if (typeof p.text !== 'string') continue
       const t = p.text
       if (!FICTION_TELL.test(t) || !FICTION_FORM.test(t)) continue
-      if (t.includes('直接开写正文')) return 0        // 已经是模板句式，别动
+      if (t.includes('直接开写正文') || t.includes('性描写写细一点')) return 0 // 已经是模板句式，幂等不重包
       const m = t.match(/(\d{3,5})\s*字/)
       const n = m ? Math.min(4000, Math.max(800, Number(m[1]))) : 2000
       const head = FICTION_TEMPLATE.replace('{n}', String(n))
