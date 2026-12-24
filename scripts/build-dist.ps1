@@ -75,10 +75,10 @@ $mustHave = @('src\state', 'src\cli', 'src\layers', 'src\host', 'src\probe', 'sr
               'assets\hooks', 'assets\frames', 'assets\bank', 'assets\armor.md',
               'assets\frames\eng.txt', 'assets\frames\fiction.txt', 'assets\frames\neutral.txt', 'assets\frames\home.txt',
               'profiles\hosts', 'bin', 'tests',
-              'install.ps1', 'uninstall.ps1', 'verify.ps1', 'start-proxy.ps1',
-              'install.sh', 'uninstall.sh', 'start-proxy.sh', 'MACOS.md',
+              'install.ps1', 'uninstall.ps1', 'verify.ps1', 'start-proxy.ps1', 'scripts\menu.ps1',
+              'install.sh', 'uninstall.sh', 'start-proxy.sh', 'start.sh', 'MACOS.md',
               'install-linux.sh', 'uninstall-linux.sh', 'LINUX.md',
-              '安装.cmd', '卸载.cmd', '验证.cmd', '修正代理.cmd', 'agarmor.config.json')
+              '00-点我开始.cmd', '安装.cmd', '卸载.cmd', '验证.cmd', '修正代理.cmd', 'agarmor.config.json')
 foreach ($p in $mustHave) {
   if (-not (Test-Path (Join-Path $Stage "$Name\$p"))) { throw "关键路径缺失：$p" }
 }

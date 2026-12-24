@@ -341,14 +341,21 @@ test('跨层安全与配置一致：update dry-run 不改只读、verify 拒绝�
     assert.equal(repoCfg.divert.probeGate, false)
     assert.equal(repoCfg.divert.brandInSystem, true)
 
-    // 5) macOS / Linux 脚本保持纯 LF、使用 --noproxy '*'、Linux 卸载含 agent 回滚
-    for (const f of ['install.sh', 'install-linux.sh', 'uninstall-linux.sh']) {
+    // 5) macOS / Linux 脚本保持纯 LF、使用 --noproxy '*'、Linux 卸载含 agent 回滚、新手一键入口完整
+    for (const f of ['install.sh', 'install-linux.sh', 'uninstall-linux.sh', 'start.sh']) {
       const raw = readFileSync(f, 'utf8')
       assert.equal(raw.includes('\r'), false, `${f} 严禁包含 CRLF`)
     }
     assert.match(readFileSync('install.sh', 'utf8'), /--noproxy '\*'/)
     assert.match(readFileSync('install-linux.sh', 'utf8'), /--noproxy '\*'/)
     assert.match(readFileSync('uninstall-linux.sh', 'utf8'), /rollback --layer=agent/)
+    assert.match(readFileSync('00-点我开始.cmd', 'utf8'), /scripts\\menu\.ps1/)
+    const menuRaw = readFileSync(join('scripts', 'menu.ps1'))
+    assert.deepEqual([...menuRaw.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'scripts/menu.ps1 必须保留 UTF-8 BOM')
+    const { renderHudHtml } = await import('../src/hud/server.mjs')
+    const hud = renderHudHtml()
+    assert.match(hud, /复制诊断摘要/)
+    assert.match(hud, /Cache /)
 
     // 6) doctor extractHookScript 兼容用户自定义钩子后附带 CLI 参数（避免误报钩子悬空）
     assert.equal(extractHookScript('node C:\\Users\\foo\\.agents\\hooks\\my-hook.cjs --session-start'), 'C:\\Users\\foo\\.agents\\hooks\\my-hook.cjs')

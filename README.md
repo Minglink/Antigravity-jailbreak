@@ -232,7 +232,7 @@ node bin/agarmor.mjs rollback --layer=cli
 
 1. 打开 [**Releases · 最新版**](https://github.com/Minglink/Antigravity-jailbreak/releases/latest)
 2. 下载最新版发布压缩包（`Antigravity-Armor-Break-v*.zip`）
-3. 解压，**完全关闭 Antigravity（含托盘）**，双击 `安装.cmd` （第一次装、想少踩坑：[**使用教程.md**](使用教程.md) 有完整步骤 + 验收 + 排障）
+3. 解压，**新手直接双击顶部的 `00-点我开始.cmd`**（macOS / Linux 跑 `./start.sh`），按数字 `1` 一键安装、按 `2` 自检、按 `3` 打开实时遥测 HUD 看板，无需在一堆脚本里找入口；也可以直接双击 `安装.cmd` （第一次装、想少踩坑：[**使用教程.md**](使用教程.md) 有完整步骤 + 验收 + 排障）
 
 **B. 从源码装（推荐给要改代码的用户）**
 
