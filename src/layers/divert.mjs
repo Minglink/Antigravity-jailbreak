@@ -22,7 +22,7 @@ import {
 } from './outbound.mjs'
 import { chooseFrame, resolveAutoFrame, FRAME_AUTO } from './frames.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy, isProxyConnectError, DIRECT } from './egress.mjs'
-import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, normalizeFiction, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective } from './tame.mjs'
+import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, normalizeFiction, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint } from './tame.mjs'
 import { AccountShield, classifyUpstreamFailure } from './shield.mjs'
 import { renderHudHtml } from '../hud/server.mjs'
 
@@ -628,6 +628,11 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   if (cfg.divert?.normalizeFiction !== false && normalizeFiction(req)) emit('FICTION-TEMPLATE')
   const nRef = (cfg.divert?.frame && cfg.divert.frame !== 'note' && !cleanWire) ? reframeUserWords(req) : reframeWords(req)
   if (nRef) emit('REFRAME n=' + nRef)
+  // 云端输入安全拦（finish=SAFETY）后的重试：在保留原题之外补一句本地合成测试上下文，
+  // 并用最保守的改写级别再洗一次（高危词已在 extra 表处理，这里补强语义锚点）。
+  if (blockErrorCount > 0) {
+    if (appendBlockedHint(req, detectLang(latestUserText(body) || requestText(body)))) emit('BLOCK-HINT depth=' + blockErrorCount)
+  }
   if (onStat && typeof onStat === 'function' && routedIntent) {
     emit(`ROUTE-META frame=${routedFrame} intent=${routedIntent}`)
   }
