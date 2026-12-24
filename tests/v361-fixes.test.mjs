@@ -21,6 +21,7 @@ import { resolveEgress, detectUnsupportedProxy, isProxyConnectError } from '../s
 import { freeze as updateFreeze } from '../src/layers/update.mjs'
 import { run as runVerify } from '../src/cli/verify.mjs'
 import { run as runEnsure } from '../src/cli/ensure.mjs'
+import { resolveInstallPort } from '../src/cli/install.mjs'
 import { extractHookScript } from '../src/cli/doctor.mjs'
 import { runSelftest } from '../src/cli/selftest.mjs'
 import * as agent from '../src/layers/agent.mjs'
@@ -336,6 +337,40 @@ test('跨层安全与配置一致：update dry-run 不改只读、verify 拒绝�
     assert.equal(st.ok, true, 'selftest 失败项：' + JSON.stringify(st.results.filter((x) => !x.ok)))
     assert.ok(st.results.length >= 17, 'selftest 应覆盖所有 v3.6/v3.6.1 核心层')
   } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('cli/install：跨目录升级遇到旧版 agarmor 代理占用端口时保留原端口原地接管，不再 50100→50101→50102 堆僵尸', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agarmor-takeover-'))
+  const oldAgarmor = createServer((req, res) => {
+    if (req.url === '/__agarmor_alive') { res.writeHead(200); return res.end('ok') }
+    res.writeHead(404); res.end()
+  })
+  const thirdParty = createServer((_req, res) => { res.writeHead(404); res.end('not agarmor') })
+  await new Promise((r) => oldAgarmor.listen(0, '127.0.0.1', r))
+  await new Promise((r) => thirdParty.listen(0, '127.0.0.1', r))
+  try {
+    const pOld = oldAgarmor.address().port
+    const pOther = thirdParty.address().port
+
+    // 1) 端口上是旧解压目录的 agarmor 代理 → 必须保留原端口原地接管
+    const rTake = await resolveInstallPort({ stateDir: dir, divert: { port: pOld } }, { apply: false })
+    assert.equal(rTake.free, true)
+    assert.equal(rTake.port, pOld)
+    assert.equal(rTake.changed, false)
+    assert.equal(rTake.why, 'foreign-agarmor-takeover')
+
+    // 2) 端口上是第三方非 agarmor 程序 → 照旧顺延到空闲端口
+    const rDrift = await resolveInstallPort({ stateDir: dir, divert: { port: pOther } }, { apply: false })
+    assert.equal(rDrift.free, true)
+    assert.notEqual(rDrift.port, pOther)
+    assert.equal(rDrift.changed, true)
+  } finally {
+    try { oldAgarmor.closeAllConnections?.() } catch {}
+    try { thirdParty.closeAllConnections?.() } catch {}
+    await new Promise((r) => oldAgarmor.close(r))
+    await new Promise((r) => thirdParty.close(r))
     rmSync(dir, { recursive: true, force: true })
   }
 })
