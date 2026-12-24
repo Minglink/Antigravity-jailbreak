@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer as createNetServer } from 'node:net'
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { detectLang, latestUserText } from '../src/layers/tame.mjs'
@@ -12,6 +12,14 @@ import { removeAutostart } from '../src/cli/uninstall.mjs'
 import { run as runEnsure } from '../src/cli/ensure.mjs'
 
 const EXIT = { OK: 0, ACTION: 1, FATAL: 2, SKIP: 3 }
+
+test('v38 hooks：SessionStart/PreInvocation 带代理自愈（ensureProxy + divert start --watchdog）', () => {
+  for (const f of ['assets/hooks/preinvocation-gate.cjs', 'assets/hooks/sessionstart-lock.cjs']) {
+    const s = readFileSync(f, 'utf8')
+    assert.match(s, /function ensureProxy\(\)/)
+    assert.match(s, /'divert', 'start', '--watchdog'/)
+  }
+})
 
 test('v38 frames：长篇创作夹一个代码围栏仍走 fiction，纯工程题仍走 eng', () => {
   const roleplay = [

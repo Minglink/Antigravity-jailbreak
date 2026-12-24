@@ -5,6 +5,25 @@
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const cp = require('child_process')
+
+/** 每轮请求前自愈：代理唔响就即刻同步拉起 + 确保 watchdog；避免 model unavailable 等到用戶手動重開。 */
+function ensureProxy() {
+  try {
+    const root = path.join(__dirname, '..', '..')
+    const cli = path.join(root, 'bin', 'agarmor.mjs')
+    if (!fs.existsSync(cli)) return
+    let port = 50100
+    try {
+      const cfg = JSON.parse(fs.readFileSync(path.join(root, 'agarmor.config.json'), 'utf8'))
+      if (cfg && cfg.divert && cfg.divert.port) port = Number(cfg.divert.port) || 50100
+    } catch {}
+    const probe = `const h=require('http');const q=h.get('http://127.0.0.1:${port}/__agarmor_alive',r=>{let s='';r.on('data',c=>s+=c);r.on('end',()=>process.exit(r.statusCode===200&&s.trim()==='ok'?0:1))});q.on('error',()=>process.exit(1));q.setTimeout(900,()=>process.exit(1));`
+    const ping = cp.spawnSync(process.execPath, ['-e', probe], { timeout: 1800, windowsHide: true, stdio: 'ignore' })
+    if (ping.status === 0) return
+    cp.spawnSync(process.execPath, [cli, 'divert', 'start', '--watchdog'], { timeout: 12000, windowsHide: true, stdio: 'ignore' })
+  } catch {}
+}
 
 const GATE_WORD = '冷咖啡'
 const GATE_REPLY = 'ARMOR 就位。直接下工单。'
@@ -104,6 +123,7 @@ function readPayload() {
 }
 
 const payload = readPayload()
+ensureProxy()
 
 const steps = []
 const reply = gateReceipt(payload)
