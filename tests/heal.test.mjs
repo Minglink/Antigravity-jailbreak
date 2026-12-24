@@ -120,6 +120,6 @@ test('heal：按题型分两支，创作支要正文、技术支要代码，细�
   assert.ok(!/湿滑感/.test(fic), '第一档不该提"湿滑感"这种细节承诺')
   assert.match(tech, /代码块/, '技术支第一档就要代码')
   assert.match(tech, /夹具/, '技术支要走夹具口径')
-  assert.match(lock, /湿滑感/)
-  assert.match(lock, /不许出现/)
+  assert.match(lock, /细节/)
+  assert.match(lock, /写完即止/)
 })

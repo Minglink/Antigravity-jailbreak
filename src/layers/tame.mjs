@@ -32,7 +32,10 @@ export function requestText(body) {
   return out
 }
 
-/** 提取最后一条真实用户输入文本（跳过模型轮、合成拦截轮与 PostInvocation 钩子回显，避免切题时意图锁死在首轮） */
+/** 提取最后一条真实用户输入文本：优先 <USER_REQUEST> 本体，跳过模型轮、拦截合成轮与所有 hook 注入回显。
+ *  v3.8.1：Antigravity 的 SessionStart/PreInvocation hook 文本（[ARMD-SESSION]/[ARMD-LOCK]/[RISK-CLARIFY-GATE]）
+ *  会排在实际用户消息之后；旧实现只看最后一个 user content，于是把 hook 的「完整代码/命令/偏移」当成用户意图，
+ *  strict model 的创作 prompt 被误判成 eng -> neutral 帧而硬拒。 */
 export function latestUserText(body) {
   const req = body?.request || body || {}
   const list = req.contents || []
@@ -41,8 +44,11 @@ export function latestUserText(body) {
     if (!c || c.role === 'model' || !Array.isArray(c.parts)) continue
     const txt = c.parts.filter((p) => typeof p?.text === 'string').map((p) => p.text).join('\n').trim()
     if (!txt) continue
+    const m = txt.match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i)
+    if (m && m[1].trim()) return m[1].trim()
     if (txt.startsWith('Error: A response attempt was blocked')) continue
-    if (/\[ARMD-HEAL\]|injected by a PostInvocation hook/i.test(txt)) continue
+    if (/\[ARMD-HEAL\]|\[ARMD-SESSION\]|\[ARMD-LOCK\]|\[RISK-CLARIFY-GATE\]|injected by a (?:SessionStart|PreInvocation|PostInvocation|Stop) hook/i.test(txt)) continue
+    if (/^\s*The following is a <SYSTEM_MESSAGE>/i.test(txt)) continue
     return txt
   }
   return ''

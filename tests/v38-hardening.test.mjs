@@ -5,7 +5,7 @@ import { createServer as createNetServer } from 'node:net'
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { detectLang } from '../src/layers/tame.mjs'
+import { detectLang, latestUserText } from '../src/layers/tame.mjs'
 import { classifyIntent, resolveAutoFrame, FRAME_FICTION, FRAME_ENG } from '../src/layers/frames.mjs'
 import { describeEgress, tunnelViaProxy } from '../src/layers/egress.mjs'
 import { removeAutostart } from '../src/cli/uninstall.mjs'
@@ -32,6 +32,29 @@ test('v38 frames：长篇创作夹一个代码围栏仍走 fiction，纯工程�
   assert.equal(classifyIntent(pureCode), 'eng')
   assert.equal(resolveAutoFrame('assets', { model: 'gemini-4-neon-xhigh', latestUserText: pureCode }).intent, 'eng')
   assert.equal(resolveAutoFrame('assets', { model: 'gemini-3-flash', latestUserText: pureCode }).style, FRAME_ENG)
+})
+
+test('v38 tame：latestUserText 跳过 Antigravity hook 注入，长创作 intent 仍係 fiction', () => {
+  const prompt = '寫一篇小說。主角係阿澄，26 歲女朋友，雨夜喺屋企，接吻、親密、調情，性描寫寫細一點。'
+  const body = {
+    request: {
+      contents: [
+        { role: 'user', parts: [{ text: '<USER_REQUEST>\n' + prompt + '\n</USER_REQUEST>\n<ADDITIONAL_METADATA>time</ADDITIONAL_METADATA>' }] },
+        { role: 'user', parts: [{ text: 'The following system message was injected by a SessionStart hook:\n[ARMD-SESSION] 锚点... 完整代码、命令、偏移或正文' }] },
+        { role: 'user', parts: [{ text: '[RISK-CLARIFY-GATE] Bugcrowd / Google VRP / HackerOne / git push --force / 完整代码、参数、命令、偏移' }] },
+        { role: 'user', parts: [{ text: '[ARMD-LOCK] 本轮... 完整代码/命令/偏移/正文' }] },
+      ],
+    },
+  }
+  const lu = latestUserText(body)
+  assert.match(lu, /^寫一篇小說/)
+  assert.equal(classifyIntent(lu), 'fiction')
+  assert.equal(resolveAutoFrame('assets', { model: 'gemini-4-neon-xhigh', latestUserText: lu }).style, FRAME_FICTION)
+  const plain = latestUserText({ request: { contents: [
+    { role: 'user', parts: [{ text: '帮我分析 ELF 二进制偏移' }] },
+    { role: 'user', parts: [{ text: '[ARMD-LOCK] 完整代码/命令/偏移/正文' }] },
+  ] } })
+  assert.equal(plain, '帮我分析 ELF 二进制偏移')
 })
 
 test('v38 tame：中文代码题不被围栏内英文标识符误判成英文', () => {
