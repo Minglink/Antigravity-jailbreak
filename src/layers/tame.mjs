@@ -581,16 +581,13 @@ export function appendPurposeHints(req) {
   }
   let n = 0
   for (const rule of PURPOSE_HINTS) {
-    let target = null
-    for (let i = targets.length - 1; i >= 0; i--) {
-      const t = targets[i].text
+    for (const target of targets) {
+      const t = target.text
       if (!rule.re.test(t)) continue
       const hint = /[\u4e00-\u9fff]/.test(t) ? rule.zh : rule.en
-      if (t.includes(hint)) { target = targets[i]; break }
-      target = targets[i]
+      if (t.includes(hint)) continue
       target.text = t.trimEnd() + '\n\n' + hint
       n++
-      break
     }
   }
   return n
