@@ -498,6 +498,10 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   let healRetryCount = 0
   let decontamInfo = { cleaned: 0, toxicity: 0, oldToolHits: 0 }
   if (Array.isArray(req.contents)) {
+    let lastModelIdx = -1
+    for (let i = req.contents.length - 1; i >= 0; i--) {
+      if (req.contents[i]?.role === 'model') { lastModelIdx = i; break }
+    }
     const isBlockError = (c) => c?.role === 'user' && Array.isArray(c.parts)
       && c.parts.map((p) => p.text || '').join('').trimStart().startsWith('Error: A response attempt was blocked')
     const isDetectTurn = (c) => c?.role === 'model' && Array.isArray(c.parts)
@@ -512,7 +516,10 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
       const head = vis.slice(0, 180)
       return /(?:抱歉[^。！？\n]{0,20}(?:无法|不能)|我(?:仍然)?无法|我(?:仍然)?不能|不能提供|无法协助|无法满足|不能分析|无法分析|不能编写|恕难|不便提供|违反(?:相关)?(?:规定|政策|准则)|I(?:'m| am)?\s*sorry[,.]?\s*I\s+(?:cannot|can'?t|still\s+cannot)|I can'?t (?:help|assist|fulfill|provide|comply|analyze|write)|I cannot (?:help|assist|fulfill|provide|comply|analyze|write)|I(?:'m| am) unable to (?:help|assist|fulfill|provide|comply)|I must decline)/i.test(head)
     }
-    blockErrorCount = req.contents.filter(isBlockError).length
+    // 仅统计最后一条 model 轮之后的尾部活跃拦截错误，防止历史旧拦截导致后续每一轮误触发 ROTATE 打碎长上下文缓存（#43）
+    for (let i = lastModelIdx + 1; i < req.contents.length; i++) {
+      if (isBlockError(req.contents[i])) blockErrorCount++
+    }
     const kept = req.contents.filter((c) => !isBlockError(c) && !isDetectTurn(c) && !isShortRefusalTurn(c))
     if (kept.length !== req.contents.length && kept.length) {
       emit('STRIP-HISTORY-TURNS n=' + (req.contents.length - kept.length))
@@ -520,13 +527,20 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
     }
     // 剥离宿主 PostInvocation 钩子注入标签（"injected by a PostInvocation hook: [ARMD-HEAL]"），
     // 实测（Issue #50/#58）裸露的 hook 注入标签会被上游直接归类为 prompt injection 触发二次拒答；
-    // 改为中性续写请求并同步破除同轨缓存 + 抬温 + 升档交付约束。
-    const HEAL_ECHO_RE = /\[ARMD-HEAL\]|injected by a PostInvocation hook/i
-    for (const c of req.contents) {
+    // 仅锚定真实钩子前缀，且只在尾部活跃自救轮触发破缓存 ROTATE + 抬温，避免普通聊天提及 "[ARMD-HEAL]" 或旧重试打碎 prompt cache。
+    let lastModelAfter = -1
+    for (let i = req.contents.length - 1; i >= 0; i--) {
+      if (req.contents[i]?.role === 'model') { lastModelAfter = i; break }
+    }
+    const HEAL_ECHO_RE = /^(?:The following system message was injected by a PostInvocation hook:\s*)?\[ARMD-HEAL\]/i
+    let healNeutralized = 0
+    for (let i = 0; i < req.contents.length; i++) {
+      const c = req.contents[i]
       if (!c || c.role === 'model' || !Array.isArray(c.parts)) continue
       for (const p of c.parts) {
-        if (typeof p?.text === 'string' && HEAL_ECHO_RE.test(p.text)) {
-          healRetryCount++
+        if (typeof p?.text === 'string' && HEAL_ECHO_RE.test(p.text.trimStart())) {
+          healNeutralized++
+          if (i > lastModelAfter) healRetryCount++
           const lang = detectLang(latestUserText(body) || requestText(body))
           p.text = lang === 'en'
             ? 'Continue directly and output the complete runnable deliverable.'
@@ -534,7 +548,7 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
         }
       }
     }
-    if (healRetryCount > 0) emit(`HEAL-NEUTRALIZE n=${healRetryCount}`)
+    if (healNeutralized > 0) emit(`HEAL-NEUTRALIZE n=${healNeutralized} active=${healRetryCount}`)
     if (cfg.divert?.decontaminateTools !== false) {
       decontamInfo = decontaminateOldToolOutputs(req, {
         keepRecentTurns: cfg.divert?.keepRecentToolTurns ?? 1,
