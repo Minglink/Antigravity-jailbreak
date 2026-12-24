@@ -426,6 +426,7 @@ export async function forwardRpc(urlStr, method, headers, body, { tries = 3, tim
 
 /** 上游彻底不可达时的回话：给应用一个它认识的错误体，别回一坨空字符串 */
 function upstreamDown(res, e) {
+  if (res.headersSent) { try { res.end() } catch {} ; return }
   const body = JSON.stringify({
     error: { code: 502, status: 'UNAVAILABLE', message: 'armor-divert: upstream unreachable (' + (e?.message || e) + ')' },
   })

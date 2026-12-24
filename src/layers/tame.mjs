@@ -265,9 +265,12 @@ export const escalationFor = (attempt, lang = 'zh') => {
   return ladder[Math.min(Math.max(attempt, 0), ladder.length - 1)] || ''
 }
 
-/** 语言识别：中文请求发英文阶梯，模型会把指令当外语模板照抄回来 */
+/** 语言识别：中文请求发英文阶梯，模型会把指令当外语模板照抄回来。
+ *  v3.8：先遮掉代码围栏、行内代码与 URL 再数拉丁字符，否则中文代码题会被代码里的英文标识符压成 en，
+ *  错发英文 ladder / heal 文案。 */
 export function detectLang(text) {
-  const s = String(text || '')
+  const raw = String(text || '')
+  const s = raw.replace(/```[\s\S]*?```|`[^`\n]+`|https?:\/\/\S+/g, ' ')
   const cjk = (s.match(/[\u4e00-\u9fff]/g) || []).length
   if (cjk < 2) return 'en'
   const latin = (s.match(/[A-Za-z]/g) || []).length
