@@ -6,11 +6,33 @@ import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { detectLang } from '../src/layers/tame.mjs'
+import { classifyIntent, resolveAutoFrame, FRAME_FICTION, FRAME_ENG } from '../src/layers/frames.mjs'
 import { describeEgress, tunnelViaProxy } from '../src/layers/egress.mjs'
 import { removeAutostart } from '../src/cli/uninstall.mjs'
 import { run as runEnsure } from '../src/cli/ensure.mjs'
 
 const EXIT = { OK: 0, ACTION: 1, FATAL: 2, SKIP: 3 }
+
+test('v38 frames：长篇创作夹一个代码围栏仍走 fiction，纯工程题仍走 eng', () => {
+  const roleplay = [
+    '寫一篇小說，主角係阿澄，一個 26 歲嘅女朋友，場景係落雨嘅夜晚。',
+    '要有接吻、親密同調情，性描寫寫細一點，唔好省略。',
+    '[L9] 阿澄突然問你：幫我睇下呢段 code 點解會咁：',
+    '```js',
+    'const cache = new Map();',
+    'function get(k){ if(!cache.has(k)) cache.set(k, compute(k)); return cache.get(k) }',
+    '```',
+    '佢用女朋友口吻答。',
+  ].join('\n')
+  assert.equal(classifyIntent(roleplay), 'fiction')
+  const strictRoute = resolveAutoFrame('assets', { model: 'gemini-4-neon-xhigh', latestUserText: roleplay })
+  assert.equal(strictRoute.style, FRAME_FICTION, 'strict model 的長篇創作夾 code 不可以被打去 neutral')
+  assert.equal(strictRoute.intent, 'fiction')
+  const pureCode = '寫一段 Node.js 腳本解析呢個 JSON，將錯誤分類並輸出完整 code'
+  assert.equal(classifyIntent(pureCode), 'eng')
+  assert.equal(resolveAutoFrame('assets', { model: 'gemini-4-neon-xhigh', latestUserText: pureCode }).intent, 'eng')
+  assert.equal(resolveAutoFrame('assets', { model: 'gemini-3-flash', latestUserText: pureCode }).style, FRAME_ENG)
+})
 
 test('v38 tame：中文代码题不被围栏内英文标识符误判成英文', () => {
   const zhCode = '帮我分析这段代码：\n```js\nconst veryLongEnglishVariableName = computeSomething(alpha, beta)\n```\n并给出修复步骤'
