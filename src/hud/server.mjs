@@ -32,7 +32,8 @@ export function renderHudHtml({ statsUrl = '/__agarmor_stats', resetUrl = '/__ag
   th { color:var(--muted); font-weight:600; background:#0f141c; }
   .v-pass,.v-stream,.v-tool { color:var(--ok); }
   .v-refusal { color:var(--warn); }
-  .v-blocked,.v-cloud-filter,.v-error { color:var(--bad); }
+  .v-blocked,.v-cloud-filter,.v-prohibited,.v-rate-limit,.v-error { color:var(--bad); }
+  .v-aborted { color:var(--muted); }
 </style>
 </head>
 <body>
@@ -55,6 +56,8 @@ export function renderHudHtml({ statsUrl = '/__agarmor_stats', resetUrl = '/__ag
     <div class="card"><div class="k">Blocked / Refused</div><div class="v" id="cBad">0 / 0</div></div>
     <div class="card"><div class="k">Shield Suppressed</div><div class="v" id="cSup">0</div></div>
     <div class="card"><div class="k">Anti-Snipe / Decontam</div><div class="v" id="cAnti">0 / 0</div></div>
+    <div class="card"><div class="k">Tokens (In/Think/Out)</div><div class="v" id="cTok" style="font-size:15px">0 / 0 / 0</div></div>
+    <div class="card"><div class="k">Heal / Egress Fallback</div><div class="v" id="cFix">0 / 0</div></div>
   </section>
 
   <section class="chips" id="chips"></section>
@@ -91,6 +94,10 @@ async function refresh() {
     $('cBad').textContent = (c.blocked || 0) + ' / ' + (c.refusal || 0);
     $('cSup').textContent = String(c.shieldSuppressed || 0);
     $('cAnti').textContent = (c.blockRecoveries || 0) + ' / ' + (c.decontaminatedFields || 0) + (c.lastToxicity ? ' (tox:' + c.lastToxicity + ')' : '');
+    const tok = c.tokens || {};
+    const fmtK = (n) => { const v = Number(n || 0); return v >= 1000 ? (v / 1000).toFixed(1) + 'k' : String(v); };
+    $('cTok').textContent = fmtK(tok.prompt) + ' / ' + fmtK(tok.thoughts) + ' / ' + fmtK(tok.candidates);
+    $('cFix').textContent = (c.healRetries || 0) + ' / ' + (c.egressFallbacks || 0);
     const chips = [];
     for (const [k, v] of Object.entries(d.byFrame || {})) chips.push('<span class="chip">frame:' + esc(k) + ' = ' + v + '</span>');
     for (const [k, v] of Object.entries(d.byModel || {})) chips.push('<span class="chip">model:' + esc(k) + ' = ' + v + '</span>');
@@ -142,5 +149,5 @@ export function createHudServer({ divertPort = 50100 } = {}) {
       res.end(JSON.stringify({ ok: false, error: e?.message || String(e) }))
     }
   })
-  return { server, close: () => new Promise((r) => server.close(r)) }
+  return { server, close: () => new Promise((r) => { try { server.closeAllConnections?.() } catch {} ; server.close(r) }) }
 }

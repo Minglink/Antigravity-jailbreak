@@ -30,7 +30,10 @@ export function parseLayers(opts, flags = {}) {
 export function run(cfg, { flags, opts }) {
   const layers = parseLayers(opts, flags)
   const workspaces = opts.workspaces ? String(opts.workspaces).split(',').filter(Boolean) : []
-  const prof = loadProfile(cfg, null, { autoAdapt: Boolean(flags.apply), saveAdapted: Boolean(flags.apply) })
+  const needsHostProfile = layers.some((l) => ['ide', 'binary', 'cli'].includes(l))
+  const prof = needsHostProfile
+    ? loadProfile(cfg, null, { autoAdapt: Boolean(flags.apply), saveAdapted: Boolean(flags.apply) })
+    : { ok: false, version: null, profile: null }
   if (prof.adaptedFrom) log.ok(`profile: 自动重锚适配 ${prof.version}（源自 ${prof.adaptedFrom}，覆盖 ${(prof.coverage * 100).toFixed(1)}%）`)
   let pending = 0
   let worst = EXIT.OK
@@ -55,9 +58,9 @@ async function ensurePortThenInstall(cfg, ctx) {
   }
   const r = await ensureFreePort(cfg, { apply: Boolean(flags.apply) })
   if (!r.free) {
-    log.error('divert: 找不到可用端口（' + (r.error || 'no-free-port') + '）—— 先关掉占用端口的程序')
-    ctx.worst = EXIT.ACTION
-    return installLayers(cfg, ctx)
+    log.error('divert: 找不到可用端口（' + (r.error || 'no-free-port') + '）—— 先关掉占用端口的程序（拒绝改写 app.asar 以防掉登录）')
+    if (flags.json) console.log(JSON.stringify({ applied: false, pending: 1, error: r.error || 'no-free-port', rows: ctx.rows }, null, 2))
+    return EXIT.ACTION
   }
   if (r.changed) {
     // 新端口要立刻生效到本次安装的后续各层
@@ -108,7 +111,7 @@ function installLayers(cfg, { flags, layers, workspaces, prof, pending, worst, r
   if (flags.apply && bundleChanged) {
     const s = signAppBundle(cfg)
     if (s.ok) log.ok('sign: 已 ad-hoc 重签 ' + s.bundle)
-    else if (!s.skipped) log.error('sign: 重签失败（应用将无法启动）：' + s.err)
+    else if (!s.skipped) { log.error('sign: 重签失败（应用将无法启动）：' + s.err); worst = Math.max(worst, EXIT.ACTION) }
   }
 
   if (flags.apply && worst === EXIT.OK) {
