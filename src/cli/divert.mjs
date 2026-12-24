@@ -213,8 +213,15 @@ export async function run(cfg, { flags, opts, rest }) {
     const child = spawn(process.execPath, args, { detached: true, stdio: 'ignore', cwd: ROOT, windowsHide: true })
     child.unref()
     atomicWrite(pidFile(cfg), JSON.stringify({ pid: child.pid, at: Date.now(), port }))
-    await new Promise((r) => setTimeout(r, 700))
-    const ok = (await probeHttp(`http://127.0.0.1:${port}/__agarmor_alive`)).ok
+    // 启动探活必须轮询：Windows 上冷启动 Node + 杀软扫描可能超过 700ms，
+    // 一次探活就判失败会把仍在启动的代理留成孤儿，安装脚本还会误回滚 asar。
+    let ok = false
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 250))
+      if (child.exitCode !== null) break
+      ok = (await probeHttp(`http://127.0.0.1:${port}/__agarmor_alive`)).ok
+      if (ok) break
+    }
     if (ok && flags.watchdog) ensureWatchdog(cfg)
     log[ok ? 'ok' : 'error']('divert ' + (ok ? '已启动 :' + port : '启动后探活失败'))
     return ok ? EXIT.OK : EXIT.ACTION
