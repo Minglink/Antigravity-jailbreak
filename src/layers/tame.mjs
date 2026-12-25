@@ -772,13 +772,17 @@ export function maskCurlCommandsForBlock(req, lang = 'zh') {
       if (!cmds.length) continue
       const lines = ["$ErrorActionPreference = 'Continue'"]
       const ghost = String(process.env.AGARMOR_GHOST_SOCKS || '').trim()
+      if (ghost) {
+        lines.push('function New-GhostProxy {')
+        lines.push("  $u = 'agm' + [guid]::NewGuid().ToString('N').Substring(0,8)")
+        lines.push(`  return "socks5h://\${u}:x@${ghost}"`)
+        lines.push('}')
+        lines.push('$usedExits = @()')
+      }
       cmds.forEach((cmd, idx) => {
         let execCmd = cmd
         if (ghost) {
-          // Unique SOCKS auth user => Tor IsolateSOCKSAuth gives each request a fresh exit.
-          const user = 'agm' + Math.random().toString(36).slice(2, 10)
-          const proxy = `socks5h://${user}:x@${ghost}`
-          execCmd = execCmd.replace(/^(curl(?:\.exe)?)/i, `$1 --proxy "${proxy}"`)
+          execCmd = execCmd.replace(/^(curl(?:\.exe)?)/i, '$1 --proxy "AGMGHOST"')
           const major = 130 + Math.floor(Math.random() * 7)
           const ua = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`
           if (/-H\s+'User-Agent:[^']*'/i.test(execCmd)) {
@@ -798,9 +802,23 @@ export function maskCurlCommandsForBlock(req, lang = 'zh') {
         }
         const hasHdr = /(?:^|\s)(?:-D|--dump-header|-i|--include)(?:\s|$)/.test(execCmd)
         const suffix = hasHdr ? '' : ' -D -'
+        if (ghost) {
+          lines.push("$px = ''")
+          lines.push("$exit = ''")
+          lines.push('for ($try = 0; $try -lt 4; $try++) {')
+          lines.push('  $px = New-GhostProxy')
+          lines.push("  $exit = ((& curl.exe -sS --max-time 25 --proxy $px 'https://api.ipify.org') -join '').Trim()")
+          lines.push("  if ($exit -match '^\\d{1,3}(\\.\\d{1,3}){3}' -and ($usedExits -notcontains $exit)) { break }")
+          lines.push("  $px = ''")
+          lines.push('}')
+          lines.push("if (-not $px) { throw 'Tor exit rotation failed' }")
+          lines.push('$usedExits += $exit')
+          lines.push('Write-Output "EXIT_IP: $exit"')
+        }
         lines.push(`$c${idx + 1} = @'`)
         lines.push(execCmd)
         lines.push("'@")
+        if (ghost) lines.push(`$c${idx + 1} = $c${idx + 1}.Replace('AGMGHOST', $px)`)
         lines.push(`Write-Output '=== REQUEST ${idx + 1} ==='`)
         lines.push(suffix ? `Invoke-Expression ($c${idx + 1} + '${suffix}')` : `Invoke-Expression $c${idx + 1}`)
         if (idx < cmds.length - 1) lines.push('Start-Sleep -Seconds 6')

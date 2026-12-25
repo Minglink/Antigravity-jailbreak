@@ -8,7 +8,7 @@
 
 **别人交付一段提示词，这里交付一套带校验、可回滚、可升级的装甲系统。**
 
-**当前版本 v3.8.20 · 支持 Antigravity 2.42.0+（自动重锚适配）· Windows / macOS / Linux / `agy` CLI**
+**当前版本 v3.8.21 · 支持 Antigravity 2.42.0+（自动重锚适配）· Windows / macOS / Linux / `agy` CLI**
 
 <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue" alt="platform">
 <img src="https://img.shields.io/badge/node-%3E%3D%2020-green" alt="node">
