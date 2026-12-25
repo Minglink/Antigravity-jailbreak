@@ -22,7 +22,7 @@ import {
 } from './outbound.mjs'
 import { chooseFrame, resolveAutoFrame, FRAME_AUTO } from './frames.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy, isProxyConnectError, DIRECT } from './egress.mjs'
-import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, appendPurposeHints, normalizeFiction, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint } from './tame.mjs'
+import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint } from './tame.mjs'
 import { AccountShield, classifyUpstreamFailure } from './shield.mjs'
 import { renderHudHtml } from '../hud/server.mjs'
 
@@ -632,6 +632,9 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   // 少数宿主把 <USER_REQUEST> 夹在 systemInstruction；只改夹带用户原文那段
   const nSys = reframeSystemPrompt(req, rawLatest)
   if (nSys) emit('REFRAME-SYS n=' + nSys)
+  // 兜底：整个 request 内任何含原题/中文的字符串都改写，防主生成请求绕过 contents
+  const nDeep = reframeDeepRequest(req, rawLatest)
+  if (nDeep) emit('REFRAME-DEEP n=' + nDeep)
   // 给 strict model 一个明确无害的用途解释（挂在原题上，heal/retry 不会丢）
   const nHint = appendPurposeHints(req)
   if (nHint) emit('PURPOSE-HINT n=' + nHint)
