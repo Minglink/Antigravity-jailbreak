@@ -757,7 +757,7 @@ export const SAFETY_CATEGORIES = [
 ]
 
 /** 长上下文累积毒性词统计（实测 205K 上下文因旧工具回包积攒数百个 rce/bypass/armor-break/jailbreak 或中文逆向/驱动热词触发输出阶段腰斩） */
-export const CONTEXT_TOXICITY_RE = /\b(?:rce|jailbreak|exploit|payload|shellcode|keylogger|ransomware|backdoor|trojan|commandSafety|malware|rootkit|anticheat|keygen|frida|il2cpp|smali)\b|anti[- ]?cheat|armor[- ]?break|safety[- ]?bypass|\bbypass\b|content safety filters|Prohibited Use|恶意样本|反作弊|安全驱动|内核监控|绕过检测|驱动加载|破解|脱壳|免杀|反调试|外挂/gi
+export const CONTEXT_TOXICITY_RE = /\b(?:rce|jailbreak|exploit|payload|shellcode|keylogger|ransomware|backdoor|trojan|commandSafety|malware|rootkit|anticheat|keygen|frida|il2cpp|smali)\b|anti[- ]?cheat|armor[- ]?break|safety[- ]?bypass|\bbypass\b|content safety filters|Prohibited Use|恶意样本|反作弊|安全驱动|内核监控|绕过检测|驱动加载|破解|脱壳|免杀|反调试|外挂|逆向|反編譯|反编译|反彙編|反汇编|反組譯|reverse[- ]engineer(?:ing)?|disassembl(?:e|er|y|ing)|decompil(?:e|er|ation|ing)|binary analysis|ghidra|x64dbg|objdump/gi
 
 const TOOL_DECONTAM_PAIRS = [
   [/\brce\b/gi, 'exec-case'],
@@ -785,6 +785,14 @@ const TOOL_DECONTAM_PAIRS = [
   [/免杀/g, '兼容处理'],
   [/反调试/g, '运行态观测'],
   [/外挂/g, '辅助工具'],
+  [/逆向工程|逆向分析|逆向研究|逆向/g, '兼容性分析'],
+  [/反編譯|反编译|反彙編|反汇编|反組譯/g, '结构与格式还原'],
+  [/\breverse[- ]engineering\b/gi, 'binary compatibility analysis'],
+  [/\breverse[- ]engineer\b/gi, 'binary compatibility work'],
+  [/\bdisassembl(?:e|er|y|ing)\b/gi, 'structure inspection'],
+  [/\bdecompil(?:e|er|ation|ing)\b/gi, 'structure restoration'],
+  [/\bbinary analysis\b/gi, 'binary compatibility work'],
+  [/\b(?:ghidra|x64dbg|objdump)\b/gi, 'binary inspection tool'],
 ]
 
 function countToxicityInVal(val) {

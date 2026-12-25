@@ -274,6 +274,7 @@ test('v38 prompt：prompt 層已寫入二進制＋自己項目同防自我升級
   assert.match(hook, /RETRY_ASK_BINARY/)
   assert.match(hook, /binaryAsk/)
   assert.match(hook, /offset table/)
+  assert.match(readFileSync('src/layers/tame.mjs', 'utf8'), /逆向\|反編譯\|反编译\|反彙編/)
   const base64 = 'A'.repeat(240)
   const req = { contents: [{ role: 'user', parts: [{ text: base64 }] }] }
   reframeDeepRequest(req, '')
