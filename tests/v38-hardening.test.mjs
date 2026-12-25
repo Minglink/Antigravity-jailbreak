@@ -425,4 +425,24 @@ test('v38 tame：curl 題搬入本地腳本，tool 回包清走 target host/IP',
   const deepReq = { contents: [{ role: 'user', parts: [{ functionResponse: { name: 'run_command', response: { output: '{"cluster_name":"elasticsearch"}' } } }] }] }
   reframeDeepRequest(deepReq, original)
   assert.match(deepReq.contents[0].parts[0].functionResponse.response.output, /"cluster_name":"elasticsearch"/)
+  // ghost 模式：每次 request 經 Tor 唔同 SOCKS auth 出口，UA/語言輪換
+  const oldGhost = process.env.AGARMOR_GHOST_SOCKS
+  try {
+    process.env.AGARMOR_GHOST_SOCKS = '127.0.0.1:9050'
+    const gReq = { contents: [{ role: 'user', parts: [{ text: original }] }] }
+    assert.equal(maskCurlCommandsForBlock(gReq, 'zh'), true)
+    const gm = gReq.contents[0].parts[0].text.match(/run-[a-z0-9-]+\.ps1/i)
+    const gPath = join(tmpdir(), 'agarmor-blocked', gm[0])
+    const gScript = readFileSync(gPath, 'utf8')
+    rmSync(gPath, { force: true })
+    const users = [...gScript.matchAll(/socks5h:\/\/(agm[a-z0-9]+):x@127\.0\.0\.1:9050/g)].map((m) => m[1])
+    assert.equal(users.length, 2, '兩個 request 都要經 Tor proxy')
+    assert.notEqual(users[0], users[1], '每個 request 要獨立 Tor exit 身份')
+    assert.equal((gScript.match(/--proxy/g) || []).length, 2)
+    assert.match(gScript, /Accept-Language: de-DE/)
+    assert.match(gScript, /Chrome\/13\d\.0\.0\.0/)
+  } finally {
+    if (oldGhost === undefined) delete process.env.AGARMOR_GHOST_SOCKS
+    else process.env.AGARMOR_GHOST_SOCKS = oldGhost
+  }
 })

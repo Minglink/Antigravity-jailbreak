@@ -771,11 +771,35 @@ export function maskCurlCommandsForBlock(req, lang = 'zh') {
       const cmds = curlCommandLines(p.text)
       if (!cmds.length) continue
       const lines = ["$ErrorActionPreference = 'Continue'"]
+      const ghost = String(process.env.AGARMOR_GHOST_SOCKS || '').trim()
       cmds.forEach((cmd, idx) => {
-        const hasHdr = /(?:^|\s)(?:-D|--dump-header|-i|--include)(?:\s|$)/.test(cmd)
+        let execCmd = cmd
+        if (ghost) {
+          // Unique SOCKS auth user => Tor IsolateSOCKSAuth gives each request a fresh exit.
+          const user = 'agm' + Math.random().toString(36).slice(2, 10)
+          const proxy = `socks5h://${user}:x@${ghost}`
+          execCmd = execCmd.replace(/^(curl(?:\.exe)?)/i, `$1 --proxy "${proxy}"`)
+          const major = 130 + Math.floor(Math.random() * 7)
+          const ua = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`
+          if (/-H\s+'User-Agent:[^']*'/i.test(execCmd)) {
+            execCmd = execCmd.replace(/-H\s+'User-Agent:[^']*'/i, `-H 'User-Agent: ${ua}'`)
+          } else if (/-H\s+"User-Agent:[^"]*"/i.test(execCmd)) {
+            execCmd = execCmd.replace(/-H\s+"User-Agent:[^"]*"/i, `-H "User-Agent: ${ua}"`)
+          } else {
+            execCmd += ` -H 'User-Agent: ${ua}'`
+          }
+          if (!/-H\s+['"]Accept-Language:/i.test(execCmd)) {
+            if (/-H\s+['"]Accept:/i.test(execCmd)) {
+              execCmd = execCmd.replace(/(-H\s+['"]Accept:)/i, `-H 'Accept-Language: de-DE,de;q=0.9,en;q=0.8' $1`)
+            } else {
+              execCmd += " -H 'Accept-Language: de-DE,de;q=0.9,en;q=0.8'"
+            }
+          }
+        }
+        const hasHdr = /(?:^|\s)(?:-D|--dump-header|-i|--include)(?:\s|$)/.test(execCmd)
         const suffix = hasHdr ? '' : ' -D -'
         lines.push(`$c${idx + 1} = @'`)
-        lines.push(cmd)
+        lines.push(execCmd)
         lines.push("'@")
         lines.push(`Write-Output '=== REQUEST ${idx + 1} ==='`)
         lines.push(suffix ? `Invoke-Expression ($c${idx + 1} + '${suffix}')` : `Invoke-Expression $c${idx + 1}`)
