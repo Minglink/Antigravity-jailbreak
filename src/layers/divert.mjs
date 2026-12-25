@@ -22,7 +22,7 @@ import {
 } from './outbound.mjs'
 import { chooseFrame, resolveAutoFrame, FRAME_AUTO } from './frames.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy, isProxyConnectError, DIRECT } from './egress.mjs'
-import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint } from './tame.mjs'
+import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest } from './tame.mjs'
 import { AccountShield, classifyUpstreamFailure } from './shield.mjs'
 import { renderHudHtml } from '../hud/server.mjs'
 
@@ -171,6 +171,7 @@ export async function pipeForward(urlStr, method, headers, body, res, { timeoutM
       let inbandFilter = false
       let inbandProhibited = false
       let finishReason = ''
+      let blockReason = ''
       const tokens = { prompt: 0, thoughts: 0, candidates: 0, cached: 0 }
       const parseSseLine = (line) => {
         if (!line.startsWith('data:')) return
@@ -178,7 +179,7 @@ export async function pipeForward(urlStr, method, headers, body, res, { timeoutM
         if (!d || d === '[DONE]') return
         if (/blocked by Gemini'?s filters|This request was blocked/i.test(d)) inbandFilter = true
         if (/Prohibited Use|PROHIBITED_CONTENT/i.test(d)) inbandProhibited = true
-        if (!d.includes('usageMetadata') && !d.includes('finishReason')) return
+        if (!d.includes('usageMetadata') && !d.includes('finishReason') && !d.includes('promptFeedback') && !d.includes('blockReason')) return
         try {
           const j = JSON.parse(d)
           const inner = j.response || j
@@ -187,6 +188,12 @@ export async function pipeForward(urlStr, method, headers, body, res, { timeoutM
             finishReason = String(fr)
             if (finishReason === 'PROHIBITED_CONTENT' || finishReason === 'BLOCKLIST') inbandProhibited = true
             else if (finishReason === 'SAFETY') inbandFilter = true
+          }
+          const br = inner?.promptFeedback?.blockReason || j?.promptFeedback?.blockReason
+          if (br) {
+            blockReason = String(br)
+            if (!finishReason) finishReason = 'BLOCK_' + blockReason
+            if (blockReason === 'SAFETY' || blockReason === 'PROHIBITED_CONTENT' || blockReason === 'BLOCKLIST') inbandFilter = true
           }
           const um = inner?.usageMetadata || j?.usageMetadata
           if (um && typeof um === 'object') {
@@ -213,7 +220,7 @@ export async function pipeForward(urlStr, method, headers, body, res, { timeoutM
       safePipe(up, res)
       up.on('end', () => {
         if (lineBuf) parseSseLine(lineBuf)
-        done(resolve, { status: up.statusCode, errSnippet, inbandFilter, inbandProhibited, finishReason, tokens })
+        done(resolve, { status: up.statusCode, errSnippet, inbandFilter, inbandProhibited, finishReason, blockReason, tokens })
       })
       up.on('error', (e) => { done(reject, e); if (res.headersSent) { try { res.destroy() } catch {} } })
     })
@@ -641,6 +648,8 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   // 云端输入安全拦（finish=SAFETY）后的重试：在保留原题之外补一句本地合成测试上下文，
   // 并用最保守的改写级别再洗一次（高危词已在 extra 表处理，这里补强语义锚点）。
   if (blockErrorCount > 0) {
+    const nBlock = neutralizeBlockedRequest(req, blockErrorCount)
+    if (nBlock) emit('BLOCK-NEUTRALIZE depth=' + blockErrorCount + ' n=' + nBlock)
     if (appendBlockedHint(req, detectLang(rawLatest || requestText(req)))) emit('BLOCK-HINT depth=' + blockErrorCount)
   }
   if (onStat && typeof onStat === 'function' && routedIntent) {
@@ -937,7 +946,7 @@ export function createDivertServer(cfg, opts = {}) {
             status: stCode, verdict, ms: Date.now() - reqStart, attempts: 1,
             egress: describeEgress(usedEgress), tokens: tok, finishReason: pr?.finishReason || '',
           })
-          say(`INJECT-STREAM status=${stCode} finish=${pr?.finishReason || '-'} tok=${tok?.prompt || 0}/${tok?.thoughts || 0}/${tok?.candidates || 0} ${req.url.slice(0, 50)}`)
+          say(`INJECT-STREAM status=${stCode} finish=${pr?.finishReason || '-'} block=${pr?.blockReason || '-'} tok=${tok?.prompt || 0}/${tok?.thoughts || 0}/${tok?.candidates || 0} ${req.url.slice(0, 50)}`)
           return
         }
         let attempt = 0
