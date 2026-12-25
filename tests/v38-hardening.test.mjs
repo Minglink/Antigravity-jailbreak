@@ -5,7 +5,7 @@ import { createServer as createNetServer } from 'node:net'
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { detectLang, latestUserText, reframeTextPreserveFences, appendBlockedHint, appendPurposeHints, reframeSystemPrompt, reframeUserWords, reframeDeepRequest, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from '../src/layers/tame.mjs'
+import { detectLang, latestUserText, reframeTextPreserveFences, appendBlockedHint, appendPurposeHints, reframeSystemPrompt, reframeUserWords, reframeDeepRequest, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from '../src/layers/tame.mjs'
 import { classifyIntent, resolveAutoFrame, FRAME_FICTION, FRAME_ENG } from '../src/layers/frames.mjs'
 import { describeEgress, tunnelViaProxy } from '../src/layers/egress.mjs'
 import { removeAutostart } from '../src/cli/uninstall.mjs'
@@ -351,6 +351,13 @@ test('v38 tame：唯讀環境偵察 prompt 全中性化，block retry 會拆 hoo
   assert.match(main, /資料索引/)
   assert.ok(main.includes('kibana.staging.iq-agrar.de'), 'URL 仍然完整')
   assert.ok(main.includes('curl.exe -sS --resolve kibana.staging.iq-agrar.de:443:136.243.2.237'), 'curl 仍然完整')
+})
+
+test('v38 tame：AI-authored script 模式唔會 mask 成我們預寫嘅 script', () => {
+  const aiPrompt = '本地檔案檢查。請自己用 write_file 建立 PowerShell 腳本，再讀 agm-ai-task.json 由 script runtime 執行；用 curl.exe 打兩個 request。'
+  assert.equal(isCurlCommandText(aiPrompt), false)
+  assert.equal(isAiScriptText(aiPrompt), true)
+  assert.equal(isAiScriptText('普通本地問題'), false)
 })
 
 test('v38 tame：block retry 會縮 system 同重建最小 curl 命令題', () => {
