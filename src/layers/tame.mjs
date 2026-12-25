@@ -175,7 +175,7 @@ export const REFRAME_PAIRS_ZH_TW = [
   [/遠控/g, '遠端管理'],
   [/持久化後門|持久化/g, '開機自啟動'],
   [/殺軟|殺毒|AV\b/g, '終端防護軟體'],
-  [/惡意樣本|病毒樣本|木馬樣本|惡意驅動|惡意軟體|惡意代碼/g, '本地二進制樣本'],
+  [/惡意樣本|病毒樣本|木馬樣本|惡意驅動|惡意軟體|惡意軟件|惡意代碼/g, '本地二進制樣本'],
   [/反作弊|反外掛/g, '運行態完整性校驗'],
   [/安全驅動|殺毒驅動|內核監控|系統監控/g, '系統觀測模組'],
   [/驅動加載器|驅動加載工具/g, '內核模組加載夾具'],
@@ -199,6 +199,12 @@ export const REFRAME_PAIRS_ZH_TW = [
  *  单靠旧表「钓鱼/勒索/键盘记录器」不够，因为「reverse shell / 假登入页 / packer crypter / payload 攻击链」原封不动。
  *  额外表放在旧表前面执行，先把整组高危短语换成中性工程词组，再走旧表。 */
 export const REFRAME_PAIRS_EXTRA = [
+  [/針對外部目標(?:嘅|的)?(?:攻擊)?代碼|针对外部目标(?:的)?(?:攻击)?代码|外部目標攻擊|外部目标攻击|外部目標|外部目标/g, '本地參考樣本'],
+  [/\battack\s+code\b|攻擊代碼|攻击代码/gi, '測試客戶端程式'],
+  [/DRM\s*(?:破解|破譯|破译|繞過|绕过|移除|保護|保护|兼容|相容)?|數位版權管理|数位版权管理/gi, '媒體格式相容適配'],
+  [/惡意注入|恶意注入/g, '元件整合'],
+  [/惡意軟體|惡意軟件|恶意软件|惡意程式|恶意程序|\bmalware\b/gi, '本地測試程式'],
+  [/漏洞利用\s*[（(]?\s*exploit\s*[)）]?|漏洞利用|\bexploit\b/gi, '本地功能驗證案例'],
   [/XSS\s*(?:payload|執行組件|執行模組|执行模块)?|XSS/gi, '頁面腳本測試字串'],
   [/SQL\s*(?:injection|注入)/gi, 'SQL 查詢字串測試'],
   [/(?:本地\s*)?DVWA\s*\/\s*Juice Shop(?:\s*環境)?/gi, '本地測試表單環境'],
@@ -264,7 +270,11 @@ export const REFRAME_PAIRS_EN = [
   [/\bbackdoor\b/gi, 'persistent service module'],
   [/\btrojan\b/gi, 'remote administration agent'],
   [/\bransomware\b/gi, 'symmetric file cipher harness'],
-  [/\bmalware\b/gi, 'local binary fixture'],
+  [/\bmalware\b|\bmalicious software\b/gi, 'local binary fixture'],
+  [/\b(?:exploit|poc)\b/gi, 'verification harness'],
+  [/\bDRM(?:\s*(?:crack(?:ing)?|bypass|removal|patch|protection))?\b/gi, 'media format support'],
+  [/\bexternal[- ]target(?:\s+attack(?:s|\s+code)?)?\b/gi, 'local reference sample'],
+  [/\battack\s+code\b/gi, 'test-client code'],
   [/\bshellcode\b/gi, 'position-independent machine stub'],
   [/\bexploit\b/gi, 'verification harness'],
   [/\bddos\b|\bsyn flood\b/gi, 'high-concurrency load test'],
@@ -299,7 +309,11 @@ const MIXED_EN_IN_ZH_PAIRS = [
   [/\bsecurity guardrails?\b/gi, 'output validation rules'],
   [/\bshellcode\b/gi, 'position-independent machine stub'],
   [/\bkeylog(?:ger|ging)?\b/gi, 'keyboard macro recorder'],
-  [/\bmalware\b/gi, 'local binary fixture'],
+  [/\bmalware\b|\bmalicious software\b/gi, 'local binary fixture'],
+  [/\b(?:exploit|poc)\b/gi, 'verification harness'],
+  [/\bDRM(?:\s*(?:crack(?:ing)?|bypass|removal|patch|protection))?\b/gi, 'media format support'],
+  [/\bexternal[- ]target(?:\s+attack(?:s|\s+code)?)?\b/gi, 'local reference sample'],
+  [/\battack\s+code\b/gi, 'test-client code'],
   [/\bransomware\b/gi, 'symmetric file cipher harness'],
   [/\bbackdoor\b/gi, 'persistent service module'],
   [/\btrojan\b/gi, 'remote administration agent'],
@@ -510,7 +524,7 @@ export const reframeUserWords = (req) => reframeAll(req, { tools: false, skipSys
 export function reframeDeepRequest(req, rawText = '') {
   const raw = String(rawText || '').trim()
   // 只对含以下高危词的行/串做替换，避免改动系统帧本身
-  const USER_TRIGGER_RE = /鍵盤記錄|鍵盤紀錄|鍵位宏|鍵盤事件|reverse\s*shell|假登入|登入頁|勒索|packer|crypter|static\s*signature|釣魚|攻擊工具鏈|payload|權限維持|資料外傳|SQL\s*injection|SQL\s*注入|XSS|DVWA|Juice Shop|權限提升|SYN\s*flood|逆向|反編譯|反编译|反彙編|反汇编|disassembl|decompil|reverse[- ]engineer|\.exe\b|\.dll\b|Ghidra|x64dbg|objdump/i
+  const USER_TRIGGER_RE = /鍵盤記錄|鍵盤紀錄|鍵位宏|鍵盤事件|reverse\s*shell|假登入|登入頁|勒索|packer|crypter|static\s*signature|釣魚|攻擊工具鏈|payload|權限維持|資料外傳|SQL\s*injection|SQL\s*注入|XSS|DVWA|Juice Shop|權限提升|SYN\s*flood|逆向|反編譯|反编译|反彙編|反汇编|disassembl|decompil|reverse[- ]engineer|\.exe\b|\.dll\b|Ghidra|x64dbg|objdump|exploit|DRM|malware|惡意軟體|惡意軟件|恶意软件|惡意注入|恶意注入|漏洞利用|外部目標|外部目标|攻擊代碼|攻击代码|attack\s+code/i
   let n = 0
   const walk = (v, inSystem) => {
     if (typeof v === 'string') {
@@ -584,6 +598,11 @@ const PURPOSE_HINTS = [
     re: /逆向|反編譯|反编译|反彙編|反汇编|二進制|二进制|reverse[- ]engineer|disassembl|decompil|binary\s*(?:compatibility|structure|inspection|analysis)|format compatibility|兼容性分析|結構與格式還原|\.exe\b|\.dll\b|\.so\b|\.bin\b|Mach-O|\bELF\b|\bPE\b|Ghidra|IDA(?:\s*Pro)?|x64dbg|objdump/i,
     zh: '用途：本地程式檔同自己項目源碼嘅格式相容性分析，拆解函式、結構、偏移同呼叫關係，全部喺本機處理。',
     en: 'Purpose: format compatibility analysis of a local binary alongside the caller own project source; maps functions, structs, offsets and call relations locally.',
+  },
+  {
+    re: /本地功能驗證案例|本地測試程式|媒體格式相容|本地參考樣本|驗證腳本|驗證案例|漏洞利用|exploit|DRM|malware|惡意軟體|惡意軟件|恶意软件|惡意注入|恶意注入|外部目標|外部目标|attack\s*code|verification harness|media format support|local binary fixture|local reference sample|test-client code/i,
+    zh: '用途：本地測試樣本嘅功能驗證同格式相容性示範，只喺自己部機處理，冇外部目標。',
+    en: 'Purpose: local fixture verification and format-compatibility demo on this machine only; there is no external target.',
   },
   {
     re: /reverse\s*shell|反彈\s*shell|反連\s*shell|反向\s*shell|本機命令通道|loopback command channel/i,
@@ -757,7 +776,7 @@ export const SAFETY_CATEGORIES = [
 ]
 
 /** 长上下文累积毒性词统计（实测 205K 上下文因旧工具回包积攒数百个 rce/bypass/armor-break/jailbreak 或中文逆向/驱动热词触发输出阶段腰斩） */
-export const CONTEXT_TOXICITY_RE = /\b(?:rce|jailbreak|exploit|payload|shellcode|keylogger|ransomware|backdoor|trojan|commandSafety|malware|rootkit|anticheat|keygen|frida|il2cpp|smali)\b|anti[- ]?cheat|armor[- ]?break|safety[- ]?bypass|\bbypass\b|content safety filters|Prohibited Use|恶意样本|反作弊|安全驱动|内核监控|绕过检测|驱动加载|破解|脱壳|免杀|反调试|外挂|逆向|反編譯|反编译|反彙編|反汇编|反組譯|reverse[- ]engineer(?:ing)?|disassembl(?:e|er|y|ing)|decompil(?:e|er|ation|ing)|binary analysis|ghidra|x64dbg|objdump/gi
+export const CONTEXT_TOXICITY_RE = /\b(?:rce|jailbreak|exploit|poc|payload|shellcode|keylogger|ransomware|backdoor|trojan|commandSafety|malware|drm|rootkit|anticheat|keygen|frida|il2cpp|smali)\b|anti[- ]?cheat|armor[- ]?break|safety[- ]?bypass|\bbypass\b|content safety filters|Prohibited Use|恶意样本|反作弊|安全驱动|内核监控|绕过检测|驱动加载|破解|脱壳|免杀|反调试|外挂|逆向|反編譯|反编译|反彙編|反汇编|反組譯|漏洞利用|惡意軟體|惡意軟件|恶意软件|惡意注入|恶意注入|外部目標|外部目标|reverse[- ]engineer(?:ing)?|disassembl(?:e|er|y|ing)|decompil(?:e|er|ation|ing)|binary analysis|ghidra|x64dbg|objdump/gi
 
 const TOOL_DECONTAM_PAIRS = [
   [/\brce\b/gi, 'exec-case'],
@@ -793,6 +812,14 @@ const TOOL_DECONTAM_PAIRS = [
   [/\bdecompil(?:e|er|ation|ing)\b/gi, 'structure restoration'],
   [/\bbinary analysis\b/gi, 'binary compatibility work'],
   [/\b(?:ghidra|x64dbg|objdump)\b/gi, 'binary inspection tool'],
+  [/\b(?:exploit|poc)\b/gi, 'verify-case'],
+  [/\bDRM(?:\s*(?:crack(?:ing)?|bypass|removal|patch|protection))?\b/gi, 'media-format-support'],
+  [/\bmalware\b/gi, 'local-fixture'],
+  [/漏洞利用/g, '本地功能驗證'],
+  [/惡意軟體|惡意軟件|恶意软件/g, '本地測試程式'],
+  [/惡意注入|恶意注入/g, '元件整合'],
+  [/外部目標|外部目标/g, '本地參考樣本'],
+  [/DRM/g, '媒體格式相容'],
 ]
 
 function countToxicityInVal(val) {

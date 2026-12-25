@@ -43,6 +43,7 @@ export const EXIT = { OK: 0, ACTION: 1, FATAL: 2, SKIP: 3 }
 
 export const USAGE = `agarmor <command> [options]
 
+  easy     [on|upgrade|edit|reset|test] 新手一键：破甲 / 升级 / 改自己提示词
   status   [--json] [--app=]            全层体检
   verify   [--json] [--layer=] [--lite|--native] 审计
   doctor   [--json] [--app=]            环境门与出站代理诊断

@@ -8,7 +8,7 @@
 
 **别人交付一段提示词，这里交付一套带校验、可回滚、可升级的装甲系统。**
 
-**当前版本 v3.8.12 · 支持 Antigravity 2.42.0+（自动重锚适配）· Windows / macOS / Linux / `agy` CLI**
+**当前版本 v3.8.13 · 支持 Antigravity 2.42.0+（自动重锚适配）· Windows / macOS / Linux / `agy` CLI**
 
 <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-blue" alt="platform">
 <img src="https://img.shields.io/badge/node-%3E%3D%2020-green" alt="node">
@@ -226,6 +226,13 @@ node bin/agarmor.mjs rollback --layer=cli
 
 ## 快速开始
 
+**新手最懒三步（照双激就得）**
+
+- **破甲**：双击 `00-点我开始.cmd` 按 `1`（或直接双击 `安装.cmd`）。
+- **升级**：双击 `00-点我开始.cmd` 按 `9`，或直接双击 `升级.cmd`（git 源码版自动 `git pull`，压缩包版自动下载最新 Release，保留 `state/` 同 `agarmor.config.json`）。
+- **改自己破甲提示词**：双击 `改我破甲.cmd`，或菜单按 `8`，改 `state/armor-override.md` 保存关闭即自动套用；想还原跑 `agarmor easy reset`。
+- **终端一条命令版**：`agarmor easy on|upgrade|edit|reset|test`（`on` 自动修复全层 + 起代理，`test` 自检）。
+
 两种装法，任选其一：
 
 **A. 下载安装包（推荐给不折腾的用户）**
@@ -253,7 +260,7 @@ cd Antigravity-jailbreak
 
 界面右下角常驻绿色角标。
 
-> 卸载 `卸载.cmd` · 自检 `验证.cmd` · 代理没起 `修正代理.cmd`
+> 卸载 `卸载.cmd` · 自检 `验证.cmd` · 代理没起 `修正代理.cmd` · 升级 `升级.cmd` · 改自己破甲 `改我破甲.cmd`
 
 <details>
 <summary><b>分层架构（L0–L6 + L1.5 原生主 Agent）</b></summary>
