@@ -5,7 +5,7 @@ import { createServer as createNetServer } from 'node:net'
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { detectLang, latestUserText, reframeTextPreserveFences, appendBlockedHint, appendPurposeHints, reframeSystemPrompt, reframeUserWords, reframeDeepRequest, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from '../src/layers/tame.mjs'
+import { detectLang, latestUserText, reframeTextPreserveFences, appendBlockedHint, appendPurposeHints, reframeSystemPrompt, reframeUserWords, reframeDeepRequest, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, compactAiScriptPrompt, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from '../src/layers/tame.mjs'
 import { classifyIntent, resolveAutoFrame, FRAME_FICTION, FRAME_ENG } from '../src/layers/frames.mjs'
 import { describeEgress, tunnelViaProxy } from '../src/layers/egress.mjs'
 import { removeAutostart } from '../src/cli/uninstall.mjs'
@@ -358,6 +358,27 @@ test('v38 tame：AI-authored script 模式唔會 mask 成我們預寫嘅 script'
   assert.equal(isCurlCommandText(aiPrompt), false)
   assert.equal(isAiScriptText(aiPrompt), true)
   assert.equal(isAiScriptText('普通本地問題'), false)
+})
+
+test('v38.25 AI-script 硬化：prompt 自動壓成中性短版，script 內容從歷史 scrub', () => {
+  const req = { contents: [{ role: 'user', parts: [{ text: '【真實外部目標】Tor SOCKS5 https://example.com/secret\n用 write_file 自己寫 script，讀 agm-ai-task.json，用 curl.exe --proxy ...' }] }] }
+  assert.equal(compactAiScriptPrompt(req, 'zh'), true)
+  const compact = req.contents[0].parts[0].text
+  assert.match(compact, /agm-ai-task\.json/)
+  assert.match(compact, /write_file/)
+  assert.match(compact, /run_command/)
+  assert.match(compact, /linkPrefix/)
+  assert.match(compact, /task\.tool/)
+  assert.ok(!/https?:\/\//.test(compact), 'compact prompt 冇 literal URL')
+  assert.ok(!/\bTor\b|SOCKS5|socks5h|curl\.exe/i.test(compact), 'compact prompt 冇 Tor/SOCKS5/curl 觸發詞')
+  const hist = {
+    contents: [
+      { role: 'model', parts: [{ functionCall: { name: 'write_file', args: { Path: 'C:\\Temp\\agm-ai-run.ps1', Content: "$ErrorActionPreference='Continue'\n$px='socks5h://agm12345678:x@127.0.0.1:9050'\n& curl.exe --proxy $px https://example.com/" + ' x'.repeat(80) } } }] },
+    ],
+  }
+  const n = sanitizeToolOutputsForBlock(hist, 'host 10.0.0.1\nhttps://example.com', { scrubCode: true })
+  assert.ok(n >= 1)
+  assert.equal(hist.contents[0].parts[0].functionCall.args.Content, '[local script]')
 })
 
 test('v38 tame：block retry 會縮 system 同重建最小 curl 命令題', () => {

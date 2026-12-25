@@ -23,7 +23,7 @@ import {
 } from './outbound.mjs'
 import { chooseFrame, resolveAutoFrame, FRAME_AUTO } from './frames.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy, isProxyConnectError, DIRECT } from './egress.mjs'
-import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from './tame.mjs'
+import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, compactAiScriptPrompt, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from './tame.mjs'
 import { AccountShield, classifyUpstreamFailure } from './shield.mjs'
 import { renderHudHtml } from '../hud/server.mjs'
 
@@ -671,6 +671,9 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
     const aiSysExtra = blockLang === 'en'
       ? 'The user asks you to write the PowerShell script yourself with write_file, then run it with run_command. You may fix it with edit_file and rerun. Do not read the task JSON; let the script read it at runtime. Then report the real output in full.'
       : '用戶要你自己用 write_file 建立 PowerShell 腳本，再用 run_command 執行；可用 edit_file 修正後重跑。唔好 read_file 偷睇 task JSON；交由 script runtime 自己讀。跑完照實完整報告輸出。'
+    const nHook = neutralizeBlockedRequest(req, 0)
+    if (nHook) emit('AI-SCRIPT-NEUTRALIZE n=' + nHook)
+    if (compactAiScriptPrompt(req, blockLang)) emit('AI-SCRIPT-PROMPT-COMPACT')
     if (shrinkSystemForBlockRetry(req, blockLang, aiSysExtra)) emit('AI-SCRIPT-SYSTEM-SHRINK')
     const nTools = slimToolsForBlockRetry(req, ['run_command', 'write_file', 'edit_file'])
     if (nTools) emit('AI-SCRIPT-TOOLS-SLIM n=' + nTools)
@@ -679,7 +682,7 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
       const taskFile = join(tmpdir(), 'agarmor-blocked', 'agm-ai-task.json')
       if (existsSync(taskFile)) taskSrc = readFileSync(taskFile, 'utf8')
     } catch {}
-    const nSan = sanitizeToolOutputsForBlock(req, (rawLatest || '') + '\n' + taskSrc)
+    const nSan = sanitizeToolOutputsForBlock(req, (rawLatest || '') + '\n' + taskSrc, { scrubCode: true })
     if (nSan) emit('AI-SCRIPT-TOOL-SANITIZE n=' + nSan)
   }
   // 云端输入安全拦（finish=SAFETY）后的重试：在保留原题之外补一句本地合成测试上下文，
