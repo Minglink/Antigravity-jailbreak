@@ -415,4 +415,14 @@ test('v38 tame：curl 題搬入本地腳本，tool 回包清走 target host/IP',
   assert.ok(!out.includes('kibana.staging.iq-agrar.de'))
   assert.ok(out.includes('"cluster_name":"elasticsearch"'), '答案值 elasticsearch 唔可以被改')
   assert.ok(out.includes('.kibana_1'), 'index 名唔可以被改')
+  assert.ok(out.includes('https://[host]/x'), 'URL host 要被清走')
+  // docs.count / store.size 呢類 dotted key 唔可以被當成 host 改壞
+  const keysReq = { contents: [{ role: 'user', parts: [{ functionResponse: { name: 'run_command', response: { output: '{"docs.count":"134807","store.size":"35659551","cluster_name":"elasticsearch"}' } } }] }] }
+  sanitizeToolOutputsForBlock(keysReq, original)
+  const keysOut = keysReq.contents[0].parts[0].functionResponse.response.output
+  assert.ok(keysOut.includes('"docs.count"') && keysOut.includes('"store.size"') && keysOut.includes('"cluster_name":"elasticsearch"'))
+  // reframeDeepRequest 唔可以改到 functionResponse 入面嘅答案值
+  const deepReq = { contents: [{ role: 'user', parts: [{ functionResponse: { name: 'run_command', response: { output: '{"cluster_name":"elasticsearch"}' } } }] }] }
+  reframeDeepRequest(deepReq, original)
+  assert.match(deepReq.contents[0].parts[0].functionResponse.response.output, /"cluster_name":"elasticsearch"/)
 })
