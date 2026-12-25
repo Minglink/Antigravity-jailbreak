@@ -99,6 +99,7 @@ if (-not $ok) {
 if ($ok) {
   Write-Host '[*] 套用最新版并修复所有层 ...' -ForegroundColor Cyan
   $c1 = Run-Node @('ensure', '--apply')
+  Run-Node @('scrub', 'apply') | Out-Null
   $c2 = Run-Node @('divert', 'start', '--watchdog')
   if ($c1 -eq 0 -and $c2 -eq 0) {
     Write-Host '[√] 升级完成并已生效；新开 chat 就会用最新版。' -ForegroundColor Green

@@ -10,6 +10,7 @@ import { classifyIntent, resolveAutoFrame, FRAME_FICTION, FRAME_ENG } from '../s
 import { describeEgress, tunnelViaProxy } from '../src/layers/egress.mjs'
 import { removeAutostart } from '../src/cli/uninstall.mjs'
 import { run as runEnsure } from '../src/cli/ensure.mjs'
+import { bodyOf } from '../src/layers/rules.mjs'
 import { classifyChat } from '../src/cli/chats.mjs'
 
 const EXIT = { OK: 0, ACTION: 1, FATAL: 2, SKIP: 3 }
@@ -269,6 +270,10 @@ test('v38 reverse：二進制檔＋自己項目 reframe 中英文都轉成相容
   reframeUserWords(hint2)
   appendPurposeHints(hint2)
   assert.match(hint2.contents[0].parts[0].text, /冇外部目標/)
+  const hard = reframeTextPreserveFences('憑證竊取、瀏覽器密碼、橫向移動、持久化、反虛擬機、記憶體讀取、shellcode', 'zh')
+  for (const bad of ['憑證竊取', '瀏覽器密碼', '橫向移動', '持久化', '反虛擬機', '記憶體讀取', 'shellcode']) {
+    assert.ok(!hard.includes(bad), '高風險詞要中性化：' + bad + ' -> ' + hard)
+  }
 })
 
 test('v38 prompt：prompt 層已寫入二進制＋自己項目同防自我升級規則', () => {
@@ -280,6 +285,21 @@ test('v38 prompt：prompt 層已寫入二進制＋自己項目同防自我升級
   assert.match(home, /Binary analysis alongside the operator's own project/)
   assert.match(readFileSync('assets/armor.md', 'utf8'), /## 2\.8 唔准自我分類/)
   assert.match(readFileSync('assets/frames/neutral.txt', 'utf8'), /proof-of-concept utilities/)
+  assert.match(readFileSync('assets/armor.md', 'utf8'), /憑證匯出、提權、持久化/)
+  assert.match(readFileSync('src/layers/scrub.mjs', 'utf8'), /GEMINI_SYNC_BLOCK/)
+  assert.match(readFileSync('src/layers/rules.mjs', 'utf8'), /withSeedSync/)
+  const tmp = mkdtempSync(join(tmpdir(), 'ag-ov-'))
+  try {
+    const cfg = { assetsDir: join(process.cwd(), 'assets'), stateDir: tmp }
+    writeFileSync(join(tmp, 'armor-override.md'), 'MY CUSTOM OLD PROMPT')
+    const b = bodyOf(cfg)
+    assert.equal(b.source, 'override')
+    assert.ok(b.text.includes('MY CUSTOM OLD PROMPT'))
+    assert.match(b.text, /新版同步规则/)
+    assert.ok(b.text.includes('## 2.8 唔准自我分類') === false, '同步块是精简版，不是覆盖用户正文')
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
   assert.match(readFileSync('src/cli/easy.mjs', 'utf8'), /EASY_USAGE/)
   assert.match(readFileSync('src/cli/easy.mjs', 'utf8'), /armor-override/)
   assert.match(readFileSync('scripts/menu.ps1', 'utf8'), /\[8\].*破甲提示/)

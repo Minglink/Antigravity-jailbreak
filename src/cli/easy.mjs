@@ -59,6 +59,7 @@ export function run(cfg, { rest = [], flags = {}, opts = {} } = {}) {
   if (sub === 'on' || sub === 'install' || sub === 'repair') {
     log.info('easy: 一键安装/修复所有层（会保留你改过嘅提示词同配置）...')
     const a = runCli(['ensure', '--apply'])
+    runCli(['scrub', 'apply'])
     log.info('easy: 拉起本地代理同看门狗...')
     const b = runCli(['divert', 'start', '--watchdog'])
     runCli(['divert', 'status'])
@@ -79,6 +80,7 @@ export function run(cfg, { rest = [], flags = {}, opts = {} } = {}) {
         return EXIT.ACTION
       }
       runCli(['ensure', '--apply'])
+      runCli(['scrub', 'apply'])
       runCli(['divert', 'start', '--watchdog'])
       log.ok('easy: 已升级并套用最新版；新开 chat 生效')
       return EXIT.OK
