@@ -31,7 +31,9 @@ export function parseProxyUrl(raw) {
     const u = new URL(s)
     if (!/^https?:$/.test(u.protocol)) return null   // socks / PAC 暂不支持，明确返回 null 而不是瞎猜
     if (!u.hostname || !u.port) return null
-    return { kind: 'http', url: `${u.protocol}//${u.hostname}:${u.port}` }
+    // 保留代理认证凭据（http://user:pass@host:port）；无凭据时 url 与原格式完全一致
+    const auth = (u.username || u.password) ? `${u.username}${u.password ? ':' + u.password : ''}@` : ''
+    return { kind: 'http', url: `${u.protocol}//${auth}${u.hostname}:${u.port}` }
   } catch { return null }
 }
 
@@ -46,10 +48,11 @@ export function systemProxy({ run } = {}) {
         const m = String(out).match(new RegExp('^\\s*' + name + '\\s*:\\s*(.+)$', 'm'))
         return m ? m[1].trim() : ''
       }
-      const enabled = get('HTTPSEnable') === '1' || get('HTTPEnable') === '1'
-      if (!enabled) return null
-      const host = get('HTTPSProxy') || get('HTTPProxy')
-      const port = get('HTTPSProxy') ? get('HTTPSPort') : get('HTTPPort')
+      const httpsOn = get('HTTPSEnable') === '1'
+      const httpOn = get('HTTPEnable') === '1'
+      if (!httpsOn && !httpOn) return null
+      const host = httpsOn ? get('HTTPSProxy') : get('HTTPProxy')
+      const port = httpsOn ? get('HTTPSPort') : get('HTTPPort')
       if (!host || !port) return null
       return parseProxyUrl(`http://${host}:${port}`)
     } catch { return null }
@@ -96,24 +99,48 @@ export function isSelfProxy(p, port = 50100) {
   } catch { return false }
 }
 
+/** 识别不支持的代理协议（socks5/socks4/PAC），用于向日志与 doctor 明示原因而非静默直连 */
+export function detectUnsupportedProxy(raw) {
+  if (!raw || typeof raw !== 'string') return null
+  const s = raw.trim()
+  if (!s || s === 'direct') return null
+  if (/^(?:socks[45]h?|pac):\/\//i.test(s)) return s
+  return null
+}
+
+/** 判断是否为上级本地代理不可达错误（仅用于自动探测到的 system/env 代理一键回退直连，修复 Issue #45） */
+export function isProxyConnectError(err) {
+  const code = String(err?.code || '')
+  const msg = String(err?.message || err || '')
+  if (/ECONNREFUSED|EHOSTUNREACH|ENETUNREACH/.test(code)) return true
+  return /ECONNREFUSED|proxy-connect-timeout|proxy-connect-\d+|proxy-connect-bad/i.test(msg)
+}
+
 /** 显式配置 > 私有环境变量 > HTTPS_PROXY > 系统代理 > 直连（命中自己的一律降为直连） */
 export function resolveEgress(cfg = {}, env = process.env, deps = {}) {
   const port = cfg.divert?.port || 50100
   const explicit = cfg.divert?.proxy
   if (explicit === 'direct' || explicit === false) return { ...DIRECT, why: 'config:direct' }
+  let ignoredProxy = detectUnsupportedProxy(explicit)
   const fromCfg = parseProxyUrl(explicit)
   if (fromCfg) return selfGuard({ ...fromCfg, why: 'config' }, port)
 
-  const fromPrivate = parseProxyUrl(env[PRIVATE_ENV])
+  const privRaw = env[PRIVATE_ENV]
+  if (!ignoredProxy) ignoredProxy = detectUnsupportedProxy(privRaw)
+  const fromPrivate = parseProxyUrl(privRaw)
   if (fromPrivate) return selfGuard({ ...fromPrivate, why: 'private-env' }, port)
 
-  const fromEnv = parseProxyUrl(env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy || env.ALL_PROXY || env.all_proxy)
+  const envRaw = env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy || env.ALL_PROXY || env.all_proxy
+  if (!ignoredProxy) ignoredProxy = detectUnsupportedProxy(envRaw)
+  const fromEnv = parseProxyUrl(envRaw)
   if (fromEnv) return selfGuard({ ...fromEnv, why: 'env' }, port)
 
   const fromSys = systemProxy(deps)
   if (fromSys) return selfGuard({ ...fromSys, why: 'system' }, port)
 
-  return { ...DIRECT, why: 'fallback-direct' }
+  return ignoredProxy
+    ? { ...DIRECT, why: 'fallback-direct', ignoredProxy }
+    : { ...DIRECT, why: 'fallback-direct' }
 }
 
 function selfGuard(e, port) {
@@ -122,7 +149,10 @@ function selfGuard(e, port) {
 }
 
 export function describeEgress(e) {
-  return e.kind === 'direct' ? `direct(${e.why})` : `${e.url}(${e.why})`
+  if (e.kind === 'direct') return `direct(${e.why})`
+  // 日志/状态/HUD 会展示出口 URL，代理密码要打码不能明文落盘
+  const safeUrl = String(e.url || '').replace(/\/\/[^/@]+@/, '//***@')
+  return `${safeUrl}(${e.why})`
 }
 
 /** 这条路叠车的风险提示：2.39 起客户端自己会读系统代理，我们再跟着读就成了两段 */
@@ -137,7 +167,11 @@ export function egressRisk(e) {
 export function tunnelViaProxy(proxyUrl, host, port, timeoutMs = 20000) {
   const p = new URL(proxyUrl)
   return new Promise((resolve, reject) => {
-    const sock = netConnect({ host: p.hostname, port: Number(p.port || 80) })
+    const isTlsProxy = /^https:$/i.test(p.protocol)
+    const proxyPort = Number(p.port || (isTlsProxy ? 443 : 80))
+    const sock = isTlsProxy
+      ? tlsConnect({ host: p.hostname, port: proxyPort, servername: p.hostname })
+      : netConnect({ host: p.hostname, port: proxyPort })
     let tls = null
     let done = false
     const fail = (e) => {
@@ -150,10 +184,13 @@ export function tunnelViaProxy(proxyUrl, host, port, timeoutMs = 20000) {
     }
     const timer = setTimeout(() => fail(new Error('proxy-connect-timeout')), timeoutMs)
     timer.unref && timer.unref()
+    const user = p.username ? decodeURIComponent(p.username) : ''
+    const pass = p.password ? decodeURIComponent(p.password) : ''
+    const proxyAuth = (user || pass) ? 'Proxy-Authorization: Basic ' + Buffer.from(user + ':' + pass).toString('base64') + '\r\n' : ''
 
     sock.on('error', fail)
-    sock.on('connect', () => {
-      sock.write(`CONNECT ${host}:${port} HTTP/1.1\r\nHost: ${host}:${port}\r\nProxy-Connection: keep-alive\r\n\r\n`)
+    sock.on(isTlsProxy ? 'secureConnect' : 'connect', () => {
+      sock.write(`CONNECT ${host}:${port} HTTP/1.1\r\nHost: ${host}:${port}\r\nProxy-Connection: keep-alive\r\n${proxyAuth}\r\n`)
     })
     let buf = ''
     const onData = (chunk) => {

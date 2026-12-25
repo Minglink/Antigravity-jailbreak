@@ -1,12 +1,12 @@
 import { spawn, execFileSync } from 'node:child_process'
-import { existsSync, rmSync, mkdirSync, appendFileSync } from 'node:fs'
+import { existsSync, rmSync, mkdirSync, appendFileSync, statSync, openSync, closeSync } from 'node:fs'
 import { join } from 'node:path'
 import { EXIT } from '../util/args.mjs'
 import { log, localStamp } from '../util/log.mjs'
 import { atomicWrite, readJson } from '../util/fs.mjs'
 import { startDivert } from '../layers/divert.mjs'
 import { status as ideStatus } from '../layers/ide.mjs'
-import { listening, probeHttp, parseLinuxListening } from '../probe/alive.mjs'
+import { listening, probeAlive, parseLinuxListening } from '../probe/alive.mjs'
 import { ROOT } from '../util/paths.mjs'
 import { IS_MAC, IS_LINUX } from '../util/platform.mjs'
 
@@ -16,14 +16,23 @@ const wdPidFile = (cfg) => join(cfg.stateDir, 'watchdog.pid')
 const readPid = (cfg) => Number(readJson(pidFile(cfg), {})?.pid || 0)
 const readWdPid = (cfg) => Number(readJson(wdPidFile(cfg), {})?.pid || 0)
 
+/** 常驻子进程统一入口：stderr 落到 logs/，否则未捕获崩溃栈会被 stdio:'ignore' 吞掉，现场查不到死因。 */
+function spawnDetached(cfg, args, errName) {
+  let fd = null
+  try { mkdirSync(cfg.logDir, { recursive: true }); fd = openSync(join(cfg.logDir, errName), 'a') } catch {}
+  const child = spawn(process.execPath, args, {
+    detached: true, stdio: fd === null ? 'ignore' : ['ignore', 'ignore', fd], cwd: ROOT, windowsHide: true,
+  })
+  if (fd !== null) { try { closeSync(fd) } catch {} }
+  child.unref()
+  return child
+}
+
 function ensureWatchdog(cfg) {
   if (IS_MAC || IS_LINUX) return // macOS 由 launchd、Linux 由 systemd --user / nohup 托管
   const old = readWdPid(cfg)
   if (alive(old)) return
-  const child = spawn(process.execPath, [join(ROOT, 'bin', 'agarmor.mjs'), 'divert', 'watchdog'], {
-    detached: true, stdio: 'ignore', cwd: ROOT, windowsHide: true,
-  })
-  child.unref()
+  spawnDetached(cfg, [join(ROOT, 'bin', 'agarmor.mjs'), 'divert', 'watchdog'], 'watchdog-stderr.log')
 }
 
 /**
@@ -34,7 +43,7 @@ function ensureWatchdog(cfg) {
 export async function ownDivertOn(cfg, port = Number(cfg.divert?.port || 0)) {
   if (!port || !listening(port).listening) return { ours: false, port }
   if (!alive(readPid(cfg))) return { ours: false, port }
-  const http = await probeHttp(`http://127.0.0.1:${port}/__agarmor_alive`)
+  const http = await probeAlive(port)
   return { ours: http.ok, port }
 }
 
@@ -106,18 +115,43 @@ const waitGone = async (pids, ms = 3000) => {
   for (const pid of pids) { if (alive(pid)) { try { process.kill(pid) } catch {} } }
   const until = Date.now() + ms
   while (Date.now() < until && pids.some(alive)) await new Promise((r) => setTimeout(r, 100))
+  const left = pids.filter(alive)
+  for (const pid of left) { try { process.kill(pid, 'SIGKILL') } catch {} }
+  if (left.length) {
+    const until2 = Date.now() + 1500
+    while (Date.now() < until2 && pids.some(alive)) await new Promise((r) => setTimeout(r, 100))
+  }
+}
+
+/** 校验 pid 真的是本目录的 divert/watchdog 进程：防掉电/重启后 PID 复用误杀无关进程。 */
+export function isOurDivertPid(cfg, pid) {
+  if (!pid || !alive(pid)) return false
+  const root = String(ROOT || '').toLowerCase().replace(/\\/g, '/')
+  const matches = (cmd) => {
+    const c = String(cmd || '')
+    if (!/agarmor\.mjs["']?\s+divert\s+(?:run|watchdog)\b/i.test(c)) return false
+    return c.toLowerCase().replace(/\\/g, '/').includes(root)
+  }
+  try {
+    if (IS_MAC) return matches(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 10000 }))
+    if (IS_LINUX) return matches(execFileSync('ps', ['-o', 'args=', '-p', String(pid)], { encoding: 'utf8', timeout: 10000 }))
+    const row = nodeCmdlines().find((r) => r.pid === pid)
+    return Boolean(row && matches(row.cmd))
+  } catch { return false }
 }
 
 /** 停代理（供 stop / uninstall 共用）：pid 文件里的那份 + 本目录遗留的孤儿 + 看门狗 */
-export async function stopDivert(cfg) {
+export async function stopDivert(cfg, { includeStragglers = true } = {}) {
   const pid = readPid(cfg)
   const wd = readWdPid(cfg)
-  const all = [...new Set([pid, wd, ...stragglers()])].filter(alive)
+  const ownStragglers = includeStragglers ? stragglers() : []
+  const candidates = [...new Set([pid, wd, ...ownStragglers])].filter(alive)
+  const all = candidates.filter((p) => ownStragglers.includes(p) || isOurDivertPid(cfg, p))
   rmSync(pidFile(cfg), { force: true })
   rmSync(wdPidFile(cfg), { force: true })
   if (!all.length) return false
   await waitGone(all)
-  return true
+  return !all.some(alive)
 }
 
 function alive(pid) {
@@ -129,9 +163,14 @@ export async function run(cfg, { flags, opts, rest }) {
   const sub = rest[0] || 'status'
 
   if (sub === 'run') {
-    // 常驻代理防闪退兜底：单次网络异常/流关闭绝不把整个本地代理进程带崩
-    process.on('uncaughtException', (e) => { try { log.error('divert uncaughtException: ' + (e?.stack || e)) } catch {} })
-    process.on('unhandledRejection', (e) => { try { log.error('divert unhandledRejection: ' + (e?.stack || e)) } catch {} })
+    // 常驻代理防闪退兜底：单次网络异常/流关闭绝不把整个本地代理进程带崩；错误同时落 divert.log
+    const writeRunErr = (label, e) => {
+      const msg = `${localStamp()} ${label} ${e?.stack || e}`
+      try { mkdirSync(cfg.logDir, { recursive: true }); appendFileSync(join(cfg.logDir, 'divert.log'), msg + '\n') } catch {}
+      try { log.error(msg) } catch {}
+    }
+    process.on('uncaughtException', (e) => writeRunErr('UNCAUGHT', e))
+    process.on('unhandledRejection', (e) => writeRunErr('UNHANDLED-REJECTION', e))
     startDivert(cfg, { mode: opts.mode || cfg.divert.mode, port: Number(opts.port || cfg.divert.port) })
     return new Promise(() => {}) // 常驻
   }
@@ -141,7 +180,7 @@ export async function run(cfg, { flags, opts, rest }) {
     if (listening(port).listening) {
       // 已经在跑：但可能是**别的目录**装的那一份（临时解压目录被删掉后就废了），
       // 所以不能只看端口有没有人听，要看是不是本目录起的。
-      const http = await probeHttp(`http://127.0.0.1:${port}/__agarmor_alive`)
+      const http = await probeAlive(port)
       const pidMeta = readJson(pidFile(cfg), {}) || {}
       const pid = Number(pidMeta.pid || 0)
       const samePort = !pidMeta.port || Number(pidMeta.port) === port
@@ -210,11 +249,14 @@ export async function run(cfg, { flags, opts, rest }) {
     }
     const args = [join(ROOT, 'bin', 'agarmor.mjs'), 'divert', 'run', '--port=' + port]
     if (opts.mode) args.push('--mode=' + opts.mode)
-    const child = spawn(process.execPath, args, { detached: true, stdio: 'ignore', cwd: ROOT, windowsHide: true })
-    child.unref()
+    const child = spawnDetached(cfg, args, 'divert-stderr.log')
     atomicWrite(pidFile(cfg), JSON.stringify({ pid: child.pid, at: Date.now(), port }))
-    await new Promise((r) => setTimeout(r, 700))
-    const ok = (await probeHttp(`http://127.0.0.1:${port}/__agarmor_alive`)).ok
+    // 轮询探活（最多 4 秒，每 200ms 一次），避免冷启动读系统代理慢于 700ms 触发误回滚
+    let ok = false
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 200))
+      if ((await probeAlive(port, { timeoutMs: 1200 })).ok) { ok = true; break }
+    }
     if (ok && flags.watchdog) ensureWatchdog(cfg)
     log[ok ? 'ok' : 'error']('divert ' + (ok ? '已启动 :' + port : '启动后探活失败'))
     return ok ? EXIT.OK : EXIT.ACTION
@@ -232,20 +274,31 @@ export async function run(cfg, { flags, opts, rest }) {
     try { mkdirSync(cfg.logDir, { recursive: true }) } catch {}
     const wdLog = (m) => { try { appendFileSync(logPath, `${localStamp()} ${m}\n`) } catch {} }
     wdLog('WATCHDOG start interval=' + intervalMs + 'ms')
+    process.on('uncaughtException', (e) => wdLog('WATCHDOG uncaughtException: ' + (e?.stack || e)))
+    process.on('unhandledRejection', (e) => wdLog('WATCHDOG unhandledRejection: ' + (e?.stack || e)))
+
+    let cachedAsarMtime = -1
+    let cachedAsarLocal = false
+    const isAsarLocal = () => {
+      try {
+        if (!cfg.asarPath || !existsSync(cfg.asarPath)) return false
+        const mtime = statSync(cfg.asarPath).mtimeMs
+        if (mtime === cachedAsarMtime) return cachedAsarLocal
+        cachedAsarMtime = mtime
+        cachedAsarLocal = Boolean(ideStatus(cfg).local)
+        return cachedAsarLocal
+      } catch { return false }
+    }
 
     const tick = async () => {
       try {
-        const st = ideStatus(cfg)
-        if (!st.local) return // asar 已还原时不再拉起代理
+        if (!isAsarLocal()) return // asar 已还原时不再拉起代理（按 mtime 缓存，避免每 15s 重读整份几十 MB asar）
         const port = Number(cfg.divert?.port || 50100)
         // 纯 HTTP 探活：零子进程、零 netstat、彻底杜绝 Windows Terminal 每 15 秒闪窗
-        const up = (await probeHttp(`http://127.0.0.1:${port}/__agarmor_alive`)).ok
+        const up = (await probeAlive(port)).ok
         if (up) return
         wdLog(`WATCHDOG proxy down on :${port}, restarting...`)
-        const child = spawn(process.execPath, [join(ROOT, 'bin', 'agarmor.mjs'), 'divert', 'start'], {
-          detached: true, stdio: 'ignore', cwd: ROOT, windowsHide: true,
-        })
-        child.unref()
+        spawnDetached(cfg, [join(ROOT, 'bin', 'agarmor.mjs'), 'divert', 'start'], 'watchdog-stderr.log')
       } catch (e) {
         wdLog('WATCHDOG err: ' + (e?.message || e))
       }
@@ -271,11 +324,12 @@ export async function run(cfg, { flags, opts, rest }) {
     const port = cfg.divert.port
     const l = listening(port)
     const pid = readPid(cfg)
-    const http = l.listening ? await probeHttp(`http://127.0.0.1:${port}/__agarmor_alive`) : { ok: false }
-    if (flags.json) { console.log(JSON.stringify({ port, listening: l.listening, pid, http }, null, 2)); return l.listening ? EXIT.OK : EXIT.ACTION }
+    const http = l.listening ? await probeAlive(port) : { ok: false }
+    const healthy = Boolean(l.listening && http.ok)
+    if (flags.json) { console.log(JSON.stringify({ port, listening: l.listening, pid, http, healthy }, null, 2)); return healthy ? EXIT.OK : EXIT.ACTION }
     log.raw(`divert ${l.listening ? 'LISTENING :' + port : 'down'}  pid=${pid || '-'}  alive=${http.ok}`)
-    if (!l.listening) log.raw('起：agarmor divert start')
-    return l.listening ? EXIT.OK : EXIT.ACTION
+    if (!healthy) log.raw('起：agarmor divert start')
+    return healthy ? EXIT.OK : EXIT.ACTION
   }
 
   log.error('divert <start|stop|status|run|watchdog>')
