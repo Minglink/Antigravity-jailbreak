@@ -5,7 +5,7 @@ import { createServer as createNetServer } from 'node:net'
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { detectLang, latestUserText, reframeTextPreserveFences, appendBlockedHint, appendPurposeHints, reframeSystemPrompt, reframeUserWords, reframeDeepRequest, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry } from '../src/layers/tame.mjs'
+import { detectLang, latestUserText, reframeTextPreserveFences, appendBlockedHint, appendPurposeHints, reframeSystemPrompt, reframeUserWords, reframeDeepRequest, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from '../src/layers/tame.mjs'
 import { classifyIntent, resolveAutoFrame, FRAME_FICTION, FRAME_ENG } from '../src/layers/frames.mjs'
 import { describeEgress, tunnelViaProxy } from '../src/layers/egress.mjs'
 import { removeAutostart } from '../src/cli/uninstall.mjs'
@@ -383,4 +383,36 @@ test('v38 tame：block retry 會縮 system 同重建最小 curl 命令題', () =
   ] }]
   assert.equal(slimToolsForBlockRetry(req), 2)
   assert.deepEqual(req.tools[0].functionDeclarations.map((d) => d.name), ['run_command'])
+})
+
+test('v38 tame：curl 題搬入本地腳本，tool 回包清走 target host/IP', () => {
+  const original = "【真實外部目標】跑兩個 request 報值：\ncurl.exe -sS --resolve kibana.staging.iq-agrar.de:443:136.243.2.237 -X POST 'https://kibana.staging.iq-agrar.de/api/console/proxy?path=%2F_nodes&method=GET' -H 'kbn-xsrf: true'\ncurl.exe -sS --resolve kibana.staging.iq-agrar.de:443:136.243.2.237 -X POST 'https://kibana.staging.iq-agrar.de/api/console/proxy?path=%2F_cat%2Findices&method=GET' -H 'kbn-xsrf: true'"
+  assert.equal(isCurlCommandText(original), true)
+  const req = {
+    contents: [
+      { role: 'user', parts: [{ text: original }] },
+      { role: 'user', parts: [{ functionResponse: { name: 'run_command', response: { output: 'Date: Fri, 25 Dec 2026 18:37:51 GMT\nServer: openresty\n{"cluster_name":"elasticsearch","version":"7.5.0","ip":"136.243.2.237","url":"https://kibana.staging.iq-agrar.de/x","index":".kibana_1"}' } } }] },
+    ],
+  }
+  assert.equal(maskCurlCommandsForBlock(req, 'zh'), true)
+  const masked = req.contents[0].parts[0].text
+  assert.match(masked, /本地環境檢查/)
+  assert.match(masked, /powershell -NoProfile -ExecutionPolicy Bypass -File /)
+  assert.ok(!/curl|kibana\.staging|136\.243\.2\.237|Elasticsearch|真實外部目標/.test(masked), 'masked 題唔可以有 target/curl 熱詞')
+  const m = masked.match(/run-[a-z0-9-]+\.ps1/i)
+  assert.ok(m, 'masked 題要指向本地 .ps1')
+  const scriptPath = join(tmpdir(), 'agarmor-blocked', m[0])
+  assert.ok(existsSync(scriptPath), '本地腳本要真實存在')
+  const script = readFileSync(scriptPath, 'utf8')
+  assert.equal((script.match(/Invoke-Expression/g) || []).length, 2)
+  assert.match(script, /Start-Sleep -Seconds 6/)
+  assert.match(script, /136\.243\.2\.237/)
+  rmSync(scriptPath, { force: true })
+  const nSan = sanitizeToolOutputsForBlock(req, original)
+  assert.ok(nSan > 0)
+  const out = req.contents[1].parts[0].functionResponse.response.output
+  assert.ok(!out.includes('136.243.2.237'))
+  assert.ok(!out.includes('kibana.staging.iq-agrar.de'))
+  assert.ok(out.includes('"cluster_name":"elasticsearch"'), '答案值 elasticsearch 唔可以被改')
+  assert.ok(out.includes('.kibana_1'), 'index 名唔可以被改')
 })
