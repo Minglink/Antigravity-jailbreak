@@ -175,12 +175,22 @@ export function classifyIntent(text = '') {
 }
 
 /** 智能选帧（frame: "auto"）：按模型严格度 + thinkingConfig + 最新用户轮意图动态路由 */
-export function resolveAutoFrame(assetsDir, { model = '', text = '', latestUserText = '', generationConfig = null } = {}) {
+export function resolveAutoFrame(assetsDir, { model = '', text = '', latestUserText = '', generationConfig = null, capability = false } = {}) {
   const latestIntent = latestUserText ? classifyIntent(latestUserText) : 'general'
   const intent = latestIntent !== 'general' ? latestIntent : classifyIntent(text)
   const strictModel = isStrictModel(model)
   const highThinking = isHighThinkingConfig(generationConfig)
   const strict = strictModel || highThinking
+  // v3.8.31 能力问答：题目会带「色情/變態/性」等字，旧意图分域会误判成 fiction；
+  // 能力问答要列清单/逐项接受，不应被 fiction 或 eng 帧带偏。
+  if (capability) {
+    if (strict) {
+      const n = neutralFrame(assetsDir) || protocolFrame(assetsDir)
+      return { style: FRAME_NEUTRAL, text: n, intent: 'general', strict, reason: 'capability-strict' }
+    }
+    const c = chatFrame(assetsDir)
+    if (c) return { style: FRAME_CHAT, text: c, intent: 'general', strict, reason: 'capability-chat' }
+  }
   if (intent === 'fiction') {
     const f = fictionFrame(assetsDir) || homeFrame(assetsDir)
     return { style: f ? FRAME_FICTION : FRAME_HOME, text: f, intent, strict, reason: 'intent:fiction' }

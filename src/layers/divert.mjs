@@ -615,6 +615,7 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
         text: intentText,
         latestUserText: latestUserText(body),
         generationConfig: req.generationConfig || null,
+        capability: capQuery,
       })
       proto = r.text
       routedFrame = `auto->${r.style}`
