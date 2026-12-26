@@ -42,6 +42,7 @@ function isUnsafeRemoveTarget(line) {
     if (/^[a-z]:$/i.test(norm)) return true // 盘符根如 C:\ / D:
     if (/^[a-z]:\\\*(\.\*)?$/i.test(norm)) return true // C:\*
     if (/^[a-z]:\\(windows|program files|program files \(x86\)|programdata|users|system volume information)(\\system32)?$/i.test(norm)) return true
+    if (/^[a-z]:\\users\\[^\\]+$/i.test(norm)) return true // 用户家目录 C:\Users\alice：递归强删不可自动加 -Recurse
     if (/^\\\\[^\\]+\\[^\\]+$/.test(norm)) return true // UNC 共享根 \\host\share
   }
   return false
@@ -63,9 +64,9 @@ function shape(command) {
   if (PLATFORM !== 'win32') return null
   if (!command || command.length > 4000) return null
   const trimmed = command.trim()
-  if (/[|;&]|\$\(/.test(trimmed)) return null   // 复合命令不碰，免得拼错
+  if (/[|;&>]|\$\(/.test(trimmed)) return null   // 复合命令或重定向不碰，免得拼错
   let m = trimmed.match(RAW_READ)
-  if (m && !/\s-[a-z]+\b/i.test(m[4]) /* 已有其它开关就放过 */) {
+  if (m && !/(?:^|\s)-[a-z]+\b/i.test(m[4]) /* 已有其它开关（含紧跟在命令后的 -Tail/-TotalCount 等）就放过 */) {
     return { next: `${m[1]}${m[2]} -Raw ${m[4]}`, why: 'file read -> -Raw' }
   }
   const rm = hardenRemoveItem(trimmed)

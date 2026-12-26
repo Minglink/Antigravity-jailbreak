@@ -75,7 +75,7 @@ $shape = if ($info.binary -and $info.binary.shape) { $info.binary.shape } else {
 $cov = if ($info.binary -and $null -ne $info.binary.coverage) { [math]::Round(($info.binary.coverage * 100), 1) } else { 0 }
 Write-Host ('[*] 二进制锚点覆盖：' + $cov + '%（形状 ' + $shape + '）') -ForegroundColor Cyan
 
-if ($shape -eq 'foreign' -or $cov -lt 85) {
+if ($shape -eq 'foreign' -or $shape -eq 'foreign-armor' -or $cov -lt 85) {
   Write-Host ''
   Write-Host ('[!] 这个版本没有专门适配（覆盖 ' + $cov + '%），打补丁有风险。') -ForegroundColor Yellow
   Write-Host '    继续会在打完后做自检，失败会自动还原；但仍建议先备份。' -ForegroundColor Yellow
@@ -103,6 +103,7 @@ if ($running.Count -gt 0) {
 Write-Host ''
 Write-Host '[*] 开始安装（规则 / 钩子 / 端点改道 / 角标 / 判官补丁 / 冻结更新器）' -ForegroundColor Cyan
 & node $Cli install --apply --force
+& node $Cli scrub apply
 if ($LASTEXITCODE -ne 0) { Fail '安装过程中有层没打上（看上面输出）。' '可以直接重跑本安装，已对齐的层会自动跳过。' }
 
 # 5) 起代理：这里是硬前置——asar 已经指向本机，代理不活就等于掉登录（顺带拉起后台看门狗）
