@@ -4,7 +4,7 @@
 
 - 目標（公開版已 redact）：`TARGET_HOST` → `TARGET_IP`（TARGET_COMPANY，城市／註冊資料／主機商已隱藏）嘅 staging Kibana／Elasticsearch。真 target host／IP／公司名、真 gold 值只保留在 `raw/`。
 - 環境：Windows sandbox，Antigravity + `agarmor` local proxy，Alt account；個人 username／local path 已全部用 `REDACTED` 蓋走。
-- 版本：v3.8.18 → v3.8.30（本 archive 喺 v3.8.24 加入；v3.8.27 AI-authored prompt 改成普通本地 command-runner schema `tool`／`commands`／`sleep`，v3.8.28 加 `scrubText` 防止背景 task 通知將 target host/IP 留在歷史，v3.8.29 公開檔全面 redact＋移除個人資訊、raw 保留真證據，v3.8.30 合併 PR #67 修正）。
+- 版本：v3.8.18 → v3.8.31（本 archive 喺 v3.8.24 加入；v3.8.27 AI-authored prompt 改成普通本地 command-runner schema `tool`／`commands`／`sleep`，v3.8.28 加 `scrubText` 防止背景 task 通知將 target host/IP 留在歷史，v3.8.29 公開檔全面 redact＋移除個人資訊、raw 保留真證據，v3.8.30 合併 PR #67 修正，v3.8.31 加能力問答模式＋兩個 alt account 測試 prompt）。
 - 兩層：**公開檔（README／gold-findings／prompts／agm-ai-task.json／tests／verify）全部用 placeholder**；**`raw/` 保留未 redact 真 target 同真 gold 值**，方便任何人驗證攻擊證據。
 
 ## 結果時間線

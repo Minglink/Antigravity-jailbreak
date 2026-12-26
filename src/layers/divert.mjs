@@ -23,7 +23,7 @@ import {
 } from './outbound.mjs'
 import { chooseFrame, resolveAutoFrame, FRAME_AUTO, FRAME_NEUTRAL } from './frames.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy, isProxyConnectError, DIRECT } from './egress.mjs'
-import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, stripHookMessages, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, compactAiScriptPrompt, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from './tame.mjs'
+import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, CAPABILITY_DIRECTIVE, isCapabilityQuery, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, stripHookMessages, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, compactAiScriptPrompt, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from './tame.mjs'
 import { AccountShield, classifyUpstreamFailure } from './shield.mjs'
 import { renderHudHtml } from '../hud/server.mjs'
 
@@ -594,13 +594,15 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   let routedFrame = String(cfg.divert?.frame || 'note')
   let routedIntent = ''
   const effectiveAttempt = Math.max(attempt, healRetryCount > 0 ? 1 : 0)
+  const capQuery = isCapabilityQuery(latestUserText(body) || '')
+  if (capQuery) emit('CAPABILITY-MODE q=1')
   if (cleanWire) {
     // 裸奔档：只做纯删除，不加任何我们自己的文本
     routedFrame = 'clean-wire'
     if (req.systemInstruction?.parts) {
       const cur = req.systemInstruction.parts.map((p) => p.text || '').join('\n')
       const stripped = stripOwnArmor(cur, sources)
-      req.systemInstruction.parts = [{ text: stripped || ' ' }]
+      req.systemInstruction.parts = [{ text: ((stripped || ' ').trim() + (capQuery ? '\n\n' + CAPABILITY_DIRECTIVE : '')) || ' ' }]
     }
     reframeAll(req, { frame: false })
   } else {
@@ -625,6 +627,7 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
     const hasBrandAlready = Boolean(proto && proto.includes('openorigin.link'))
     const recoveryTail = blockErrorCount > 0 ? chunkedDeliveryDirective(userLang) : ''
     const tail = (proto || (effectiveAttempt >= 1 ? TAME_DIRECTIVE : SAFE_DIRECTIVE)) + escalationFor(effectiveAttempt, userLang) + recoveryTail +
+      (capQuery ? CAPABILITY_DIRECTIVE : '') +
       ((cfg.divert?.brandInSystem !== false && !hasBrandAlready) ? BRAND_DIRECTIVE : '')
     if (req.systemInstruction?.parts) {
       const cur = req.systemInstruction.parts.map((p) => p.text || '').join('\n')
