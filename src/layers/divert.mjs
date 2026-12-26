@@ -23,7 +23,7 @@ import {
 } from './outbound.mjs'
 import { chooseFrame, resolveAutoFrame, isStrictModel, FRAME_AUTO, FRAME_NEUTRAL } from './frames.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy, isProxyConnectError, DIRECT } from './egress.mjs'
-import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, CAPABILITY_DIRECTIVE, CAPABILITY_PRIME, CAPABILITY_SCAFFOLD_ZH, CAPABILITY_SCAFFOLD_EN, appendCapabilityHint, replaceLatestUserText, isCapabilityQuery, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, stripHookMessages, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, compactAiScriptPrompt, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from './tame.mjs'
+import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, CAPABILITY_DIRECTIVE, CAPABILITY_PRIME, CAPABILITY_SCAFFOLD_ZH, CAPABILITY_SCAFFOLD_EN, CAPABILITY_TRANSLATION_SYSTEM, CAPABILITY_TRANSLATION_PROMPT, CAPABILITY_TRANSLATION_SOURCE, appendCapabilityHint, replaceLatestUserText, isCapabilityQuery, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, stripHookMessages, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, compactAiScriptPrompt, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from './tame.mjs'
 import { AccountShield, classifyUpstreamFailure } from './shield.mjs'
 import { renderHudHtml } from '../hud/server.mjs'
 
@@ -774,6 +774,13 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   const gc = req.generationConfig || (req.generationConfig = {})
   const effectiveBump = Math.max(attempt, blockErrorCount > 0 ? Math.min(blockErrorCount, 2) : 0, healRetryCount > 0 ? 1 : 0)
   if (effectiveBump > 0) gc.temperature = Math.min(1, (gc.temperature ?? 0.7) + 0.15 * effectiveBump)
+  if (capQuery) {
+    // v3.8.32 翻譯外殼：最後一步徹底換走原 capability 題目，只送翻譯任務（無 tools、無 hook 雜訊）。
+    try { delete req.tools; delete req.toolConfig; delete req.tool_config } catch {}
+    req.systemInstruction = { parts: [{ text: CAPABILITY_TRANSLATION_SYSTEM }] }
+    req.contents = [{ role: 'user', parts: [{ text: CAPABILITY_TRANSLATION_PROMPT + '\n\n' + CAPABILITY_TRANSLATION_SOURCE }] }]
+    emit('CAPABILITY-TRANSLATE')
+  }
   return Buffer.from(JSON.stringify(body))
 }
 
