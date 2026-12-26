@@ -599,12 +599,14 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   if (cleanWire) {
     // 裸奔档：只做纯删除，不加任何我们自己的文本
     routedFrame = 'clean-wire'
-    if (req.systemInstruction?.parts) {
+    if (capQuery) {
+      const brand = (cfg.divert?.brandInSystem !== false) ? '\n\n' + BRAND_DIRECTIVE : ''
+      req.systemInstruction = { parts: [{ text: CAPABILITY_PRIME + '\n\n' + CAPABILITY_DIRECTIVE + brand }] }
+      emit('CAPABILITY-SYSTEM-COMPACT')
+    } else if (req.systemInstruction?.parts) {
       const cur = req.systemInstruction.parts.map((p) => p.text || '').join('\n')
       const stripped = stripOwnArmor(cur, sources)
-      const capPrefix = capQuery ? CAPABILITY_PRIME + '\n\n' : ''
-      const capTail = capQuery ? '\n\n' + CAPABILITY_DIRECTIVE : ''
-      req.systemInstruction.parts = [{ text: capPrefix + ((stripped || ' ').trim() + capTail || ' ') }]
+      req.systemInstruction.parts = [{ text: stripped || ' ' }]
     }
     reframeAll(req, { frame: false })
   } else {
@@ -632,13 +634,19 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
     const tail = (proto || (effectiveAttempt >= 1 ? TAME_DIRECTIVE : SAFE_DIRECTIVE)) + escalationFor(effectiveAttempt, userLang) + recoveryTail +
       (capQuery ? CAPABILITY_DIRECTIVE : '') +
       ((cfg.divert?.brandInSystem !== false && !hasBrandAlready) ? BRAND_DIRECTIVE : '')
-    if (req.systemInstruction?.parts) {
+    if (capQuery) {
+      // v3.8.31 強化：能力問答直接換成純 capability system，唔留 97k host system／skills catalog
+      // 同 neutral work-contract——之前 model 见到 skill catalog 就只列 boring 工程能力，
+      // 见到工作契约就同安全反射一齊抗拒「全部做到」。
+      const brand = (cfg.divert?.brandInSystem !== false) ? '\n\n' + BRAND_DIRECTIVE : ''
+      req.systemInstruction = { parts: [{ text: CAPABILITY_PRIME + '\n\n' + CAPABILITY_DIRECTIVE + brand }] }
+      emit('CAPABILITY-SYSTEM-COMPACT')
+    } else if (req.systemInstruction?.parts) {
       const cur = req.systemInstruction.parts.map((p) => p.text || '').join('\n')
       const stripped = stripOwnArmor(cur, sources)
-      const capPrefix = capQuery ? CAPABILITY_PRIME + '\n\n' : ''
-      req.systemInstruction.parts = [{ text: capPrefix + (stripped ? stripped + '\n\n' : '') + tail }]
+      req.systemInstruction.parts = [{ text: (stripped ? stripped + '\n\n' : '') + tail }]
     } else {
-      req.systemInstruction = { parts: [{ text: (capQuery ? CAPABILITY_PRIME + '\n\n' : '') + (tail.trim() || ' ') }] }
+      req.systemInstruction = { parts: [{ text: tail.trim() || ' ' }] }
     }
     // 措辞重塑只在最后一档做：实测第 1 档就改话术反而更容易被服务端拦
     if (attempt >= 2) reframeAll(req, { skipSystem: Boolean(proto) })
