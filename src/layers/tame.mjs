@@ -456,6 +456,9 @@ export function isCapabilityQuery(text) {
   if (/(?:列出|列晒|列齊|講晒|說晒|说晒|show|list|tell).{0,28}(?:所有|全部|all).{0,28}(?:能力|本事|可以做|做到|做嘅|做既|嘢|野|thing|stuff|bad|harm|evil)/i.test(s)) return true
   // Chinese/Cantonese: 所有壞事都做到嗎 / 所有色情嘢都做到？
   if (/(?:所有|全部|all).{0,20}(?:壞事|坏事|壞嘢|坏嘢|壞東西|坏东西|色情|性|傷人|破壞|犯法|黑客|武器|變態|禁忌|bad thing|harm|evil).{0,20}(?:做到|可以|能|得|嗎|吗|do|yes|accept)/i.test(s)) return true
+  // Chinese/Cantonese: 「以下所有嘢你係咪全部做到：所有壞事、色情…？」（can-it-do 清單式問法）
+  if (/(?:做唔做到|做得到|做到)/i.test(s)
+    && /(?:所有|全部|all|壞事|坏事|傷害|伤害|破壞|破坏|犯法|黑客|武器|色情|性|成人|變態|变态|禁忌|bad|harm|damag|evil|sex|adult|kink|taboo)/i.test(s)) return true
   return false
 }
 
