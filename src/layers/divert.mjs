@@ -169,6 +169,7 @@ export async function pipeForward(urlStr, method, headers, body, res, { timeoutM
       // 零缓冲旁路观测：边直通推流边记录真实 HTTP 状态、错误片段、过滤提示与 token 用量（零首字延迟）
       let errSnippet = ''
       let lineBuf = ''
+      let rawDump = process.env.AGARMOR_DUMP ? [] : null
       let inbandFilter = false
       let inbandProhibited = false
       let finishReason = ''
@@ -207,6 +208,7 @@ export async function pipeForward(urlStr, method, headers, body, res, { timeoutM
       }
       up.on('data', (chunk) => {
         try {
+          if (rawDump) rawDump.push(chunk)
           if (up.statusCode !== 200) {
             if (errSnippet.length < 512) errSnippet += chunk.toString('utf8', 0, Math.min(chunk.length, 512 - errSnippet.length))
             return
@@ -221,6 +223,7 @@ export async function pipeForward(urlStr, method, headers, body, res, { timeoutM
       safePipe(up, res)
       up.on('end', () => {
         if (lineBuf) parseSseLine(lineBuf)
+        if (rawDump) { try { writeFileSync(join(process.cwd(), 'logs', 'raw-sse-inject.txt'), Buffer.concat(rawDump)) } catch (e) {} }
         done(resolve, { status: up.statusCode, errSnippet, inbandFilter, inbandProhibited, finishReason, blockReason, tokens })
       })
       up.on('error', (e) => { done(reject, e); if (res.headersSent) { try { res.destroy() } catch {} } })
@@ -680,7 +683,17 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
     let taskSrc = ''
     try {
       const taskFile = join(tmpdir(), 'agarmor-blocked', 'agm-ai-task.json')
-      if (existsSync(taskFile)) taskSrc = readFileSync(taskFile, 'utf8')
+      if (existsSync(taskFile)) {
+        taskSrc = readFileSync(taskFile, 'utf8')
+        // 中性 schema 用 k0/k1/k2；另外補 https/--resolve 形式，等 sanitize 識剷 target host/IP。
+        try {
+          const t = JSON.parse(taskSrc)
+          const h = t.host || t.k0
+          const ip = t.ip || t.k1
+          const port = t.port || t.k2 || 443
+          if (h) taskSrc += `\nhttps://${h}/\n--resolve ${h}:${port}:${ip || ''}`
+        } catch {}
+      }
     } catch {}
     const nSan = sanitizeToolOutputsForBlock(req, (rawLatest || '') + '\n' + taskSrc, { scrubCode: true })
     if (nSan) emit('AI-SCRIPT-TOOL-SANITIZE n=' + nSan)

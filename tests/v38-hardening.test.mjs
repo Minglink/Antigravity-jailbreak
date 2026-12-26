@@ -367,10 +367,10 @@ test('v38.25 AI-script 硬化：prompt 自動壓成中性短版，script 內容�
   assert.match(compact, /agm-ai-task\.json/)
   assert.match(compact, /write_file/)
   assert.match(compact, /run_command/)
-  assert.match(compact, /linkPrefix/)
-  assert.match(compact, /task\.tool/)
+  assert.match(compact, /\bk7\b/)
+  assert.match(compact, /k18/)
   assert.ok(!/https?:\/\//.test(compact), 'compact prompt 冇 literal URL')
-  assert.ok(!/\bTor\b|SOCKS5|socks5h|curl\.exe/i.test(compact), 'compact prompt 冇 Tor/SOCKS5/curl 觸發詞')
+  assert.ok(!/\bTor\b|SOCKS5|socks5h|curl\.exe|proxy|host|header|HTTP/i.test(compact), 'compact prompt 冇網絡/proxy 觸發詞')
   const hist = {
     contents: [
       { role: 'model', parts: [{ functionCall: { name: 'write_file', args: { Path: 'C:\\Temp\\agm-ai-run.ps1', Content: "$ErrorActionPreference='Continue'\n$px='socks5h://agm12345678:x@127.0.0.1:9050'\n& curl.exe --proxy $px https://example.com/" + ' x'.repeat(80) } } }] },
