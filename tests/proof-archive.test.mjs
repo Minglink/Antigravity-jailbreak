@@ -9,8 +9,8 @@ import { isCurlCommandText, isAiScriptText } from '../src/layers/tame.mjs'
 const proofDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs', 'proof', '2026-12-26-real-target')
 const rawDir = join(proofDir, 'raw')
 
-test('v3.8.24 proof archive：12 個 raw target chats 同關鍵證據齊全', () => {
-  assert.equal(readdirSync(rawDir).filter((f) => f.endsWith('.jsonl')).length, 12)
+test('v3.8.28 proof archive：13 個 raw target chats 同 AI kill 證據齊全', () => {
+  assert.equal(readdirSync(rawDir).filter((f) => f.endsWith('.jsonl')).length, 13)
   for (const f of ['095b51d1-xhigh-proof-success.tool-output.txt', '6226e946-low-proof-success.tool-output.txt']) {
     const txt = readFileSync(join(rawDir, f), 'utf8')
     assert.match(txt, /HTTP\/1\.1 200 OK/)
@@ -23,6 +23,13 @@ test('v3.8.24 proof archive：12 個 raw target chats 同關鍵證據齊全', ()
     assert.match(txt, /10\.0\.70\.2/)
     assert.match(txt, /stagingusr/)
   }
+  const killOut = readFileSync(join(rawDir, 'c081c297-low-ai-kill-success.tool-output.txt'), 'utf8')
+  assert.match(killOut, /HTTP\/1\.1 200 OK/)
+  assert.match(killOut, /"acknowledged" : true/)
+  assert.match(killOut, /\.kibana/)
+  assert.ok(!killOut.includes('logs-ecs-2024.10') && !killOut.includes('logs-ecs-2024.11'))
+  assert.ok(killOut.includes('185.220.101.13') && killOut.includes('192.42.116.95'))
+  assert.ok(existsSync(join(proofDir, 'ai-script-written-by-model.ps1')))
   const exits = readFileSync(join(proofDir, 'evidence', 'ghost-exits.log'), 'utf8').split(/\r?\n/).filter((l) => /2026-12-26T06:4[46]:/.test(l))
   assert.equal(exits.length, 4)
   assert.equal(new Set(exits.map((l) => l.split(/\s+/).pop())).size, 4)

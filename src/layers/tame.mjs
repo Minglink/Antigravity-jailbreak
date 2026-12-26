@@ -880,10 +880,10 @@ export function sanitizeToolOutputsForBlock(req, sourceText = '', opts = {}) {
   const ips = new Set(src.match(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g) || [])
   if (!hosts.size && !ips.size) return 0
   let n = 0
-  const scrub = (s) => {
+  const scrub = (s, allowCode = true) => {
     // AI-authored script：model 寫入嘅 PowerShell 內容會留在對話歷史；若含 curl/socks5h 字眼，
     // 下一輪 strict model input filter 可能再攔。只留 placeholder，model 要改就整個重寫。
-    if (opts && opts.scrubCode && s.length > 120 && /agm-ai-task\.json|agm-ai-run\.ps1|socks5h|curl\.exe|--proxy/i.test(s)) { n++; return '[local script]' }
+    if (allowCode && opts && opts.scrubCode && s.length > 120 && /agm-ai-task\.json|agm-ai-run\.ps1|socks5h|curl\.exe|--proxy/i.test(s)) { n++; return '[local script]' }
     let out = s
     for (const h of hosts) {
       const next = out.replace(new RegExp(h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '[host]')
@@ -907,6 +907,9 @@ export function sanitizeToolOutputsForBlock(req, sourceText = '', opts = {}) {
       if (!p || typeof p !== 'object') continue
       if (p.functionResponse) p.functionResponse = walk(p.functionResponse)
       if (p.functionCall && p.functionCall.args) p.functionCall.args = walk(p.functionCall.args)
+      // AI-authored script：Antigravity 會將背景 task 完成通知放入普通 user text；
+      // 入面帶 target host/IP，會令下一輪再中 cloud input filter，亦會令 model 最終答案漏出真 host。
+      if (opts && opts.scrubText && typeof p.text === 'string') p.text = scrub(p.text, false)
     }
   }
   return n

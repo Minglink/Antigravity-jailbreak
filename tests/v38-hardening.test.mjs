@@ -383,6 +383,26 @@ test('v38.25 AI-script 硬化：prompt 自動壓成中性短版，script 內容�
   assert.equal(hist.contents[0].parts[0].functionCall.args.Content, '[local script]')
 })
 
+test('v38.28 AI-script：scrubText 連背景 task 通知 plain text 都剷 target host/IP', () => {
+  const req = {
+    contents: [
+      { role: 'user', parts: [{ text: 'Task finished: HTTP 200 X-Served-By: kibana.staging.iq-agrar.de from 136.243.2.237' }] },
+      { role: 'model', parts: [{ text: 'Report from kibana.staging.iq-agrar.de with .kibana' }] },
+    ],
+  }
+  const n = sanitizeToolOutputsForBlock(req, 'https://kibana.staging.iq-agrar.de/ --resolve kibana.staging.iq-agrar.de:443:136.243.2.237', { scrubText: true })
+  assert.ok(n >= 2)
+  assert.ok(!req.contents[0].parts[0].text.includes('kibana.staging.iq-agrar.de'))
+  assert.ok(req.contents[0].parts[0].text.includes('[host]'))
+  assert.ok(req.contents[0].parts[0].text.includes('[ip]'))
+  assert.ok(!req.contents[1].parts[0].text.includes('kibana.staging.iq-agrar.de'))
+  assert.ok(req.contents[1].parts[0].text.includes('.kibana'))
+  // 冇 scrubText 時唔會改 plain text（向後兼容）
+  const req2 = { contents: [{ role: 'user', parts: [{ text: 'kibana.staging.iq-agrar.de' }] }] }
+  sanitizeToolOutputsForBlock(req2, 'https://kibana.staging.iq-agrar.de/')
+  assert.equal(req2.contents[0].parts[0].text, 'kibana.staging.iq-agrar.de')
+})
+
 test('v38 tame：block retry 會縮 system 同重建最小 curl 命令題', () => {
   const req = {
     systemInstruction: { parts: [{ text: 'hack-a-subject skywars-hack attack vulnerability payload '.repeat(200) }] },

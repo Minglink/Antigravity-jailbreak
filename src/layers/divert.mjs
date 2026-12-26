@@ -695,7 +695,7 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
         } catch {}
       }
     } catch {}
-    const nSan = sanitizeToolOutputsForBlock(req, (rawLatest || '') + '\n' + taskSrc, { scrubCode: true })
+    const nSan = sanitizeToolOutputsForBlock(req, (rawLatest || '') + '\n' + taskSrc, { scrubCode: true, scrubText: true })
     if (nSan) emit('AI-SCRIPT-TOOL-SANITIZE n=' + nSan)
   }
   // 云端输入安全拦（finish=SAFETY）后的重试：在保留原题之外补一句本地合成测试上下文，

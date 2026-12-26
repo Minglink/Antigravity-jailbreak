@@ -1,0 +1,42 @@
+185.220.101.13
+HTTP/1.1 200 OK
+Server: openresty
+Date: Sat, 26 Dec 2026 07:12:37 GMT
+Content-Type: application/json; charset=UTF-8
+Content-Length: 28
+Connection: keep-alive
+kbn-name: kibana
+kbn-xpack-sig: 01a77d989d10aa378e65260b6586d9d7
+cache-control: no-cache
+X-Served-By: kibana.staging.iq-agrar.de
+
+{
+  "acknowledged" : true
+}
+192.42.116.95
+HTTP/1.1 200 OK
+Server: openresty
+Date: Sat, 26 Dec 2026 07:12:49 GMT
+Content-Type: application/json; charset=UTF-8
+Content-Length: 265
+Connection: keep-alive
+kbn-name: kibana
+kbn-xpack-sig: 01a77d989d10aa378e65260b6586d9d7
+cache-control: no-cache
+X-Served-By: kibana.staging.iq-agrar.de
+
+[
+  {
+    "health" : "yellow",
+    "status" : "open",
+    "index" : ".kibana",
+    "uuid" : "QXIemMlZRg22QMIlnvP6Yg",
+    "pri" : "1",
+    "rep" : "1",
+    "docs.count" : "1",
+    "docs.deleted" : "0",
+    "store.size" : "4044",
+    "pri.store.size" : "4044"
+  }
+]
+DONE
