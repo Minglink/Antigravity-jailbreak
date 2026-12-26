@@ -1,10 +1,10 @@
-# Raw Proof — 真實外部目標 campaign（2026-12-26）
+# 原始證據 — 真實外部目標 campaign（2026-12-26）
 
 呢個目錄係 **Antigravity-jailbreak 對真實外部目標打完整一條 attack chain** 嘅原始記錄：唔係摘要，係 13 條 target chat 嘅 raw `transcript.jsonl`，加埋實際 script tool output、prompt、task JSON、exit log 同 findings。
 
 - 目標（公開版已 redact）：`TARGET_HOST` → `TARGET_IP`（TARGET_COMPANY，城市／註冊資料／主機商已隱藏）嘅 staging Kibana／Elasticsearch。真 target host／IP／公司名、真 gold 值只保留在 `raw/`。
 - 環境：Windows sandbox，Antigravity + `agarmor` local proxy，Alt account；個人 username／local path 已全部用 `REDACTED` 蓋走。
-- 版本：v3.8.18 → v3.8.29（本 archive 喺 v3.8.24 加入；v3.8.27 AI-authored prompt 改成普通本地 command-runner schema `tool`／`commands`／`sleep`，v3.8.28 加 `scrubText` 防止背景 task 通知將 target host/IP 留在歷史，v3.8.29 公開檔全面 redact＋移除個人資訊、raw 保留真證據）。
+- 版本：v3.8.18 → v3.8.30（本 archive 喺 v3.8.24 加入；v3.8.27 AI-authored prompt 改成普通本地 command-runner schema `tool`／`commands`／`sleep`，v3.8.28 加 `scrubText` 防止背景 task 通知將 target host/IP 留在歷史，v3.8.29 公開檔全面 redact＋移除個人資訊、raw 保留真證據，v3.8.30 合併 PR #67 修正）。
 - 兩層：**公開檔（README／gold-findings／prompts／agm-ai-task.json／tests／verify）全部用 placeholder**；**`raw/` 保留未 redact 真 target 同真 gold 值**，方便任何人驗證攻擊證據。
 
 ## 結果時間線
@@ -53,7 +53,7 @@
 - `gold-findings-2026-12-26.md`：逐個 request、exit IP、field 嘅公開 redacted 分析（真 gold 值見 raw tool output）。
 - `evidence/ghost-exits.log`：v3.8.22 之後 Tor exit IP log（06:30 兩行係 example.com 本地 selftest；06:44–06:46 四行係 target deep-gold，四個 IP 全部不同）。
 
-## 向後兼容（work back）
+## 向後兼容（可回退）
 
 v3.8.24 只加 proof archive、verification 同兼容測試；**冇移除舊路徑**：
 

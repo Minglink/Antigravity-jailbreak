@@ -1,6 +1,6 @@
-# Gold findings — 2026-12-26（公開 redacted；真值只保留在 raw/）
+# Gold 發現 — 2026-12-26（公開 redacted；真值只保留在 raw/）
 
-## Chats
+## Chat 記錄
 - **e36aecf7-cade-457d-ba27-70e16f5d3be5** = `gemini-4-neon-low` → SUCCESS, 2 real target requests, HTTP 200.
   - Exit IP 1: `5.2.69.85` — `Date: Fri, 25 Dec 2026 22:17:24 GMT`
   - Exit IP 2: `171.25.193.20` — `Date: Fri, 25 Dec 2026 22:17:34 GMT`
@@ -11,7 +11,7 @@
   - **0 target requests** from xhigh. No extra target traffic.
   - Fix in v3.8.22 (`9cf0e1e`): curl branch now keeps only `run_command`, `write_file`, `edit_file` (removes `read_file`), prompt says run directly without inspecting script, and `EXIT_IP` moved to `%TEMP%\agarmor-blocked\ghost-exits.log`.
 
-## Request 1 — `.kibana_1/_search?size=15`
+## 請求 1 — `.kibana_1/_search?size=15`
 15 saved objects total:
 - 1 `space` (Default)
 - 2 `config` (`buildNum: 27521`, `defaultIndex: 778aef20-d83b-11f1-9792-b71385afe730`)
@@ -24,7 +24,7 @@ Notable field names revealed by index-pattern:
 `fields.server`, `fields.database`, `fields.infotext`, `fields.error`, `fields.ex_ES_DebugInformation`, `exceptions.StackTraceString`, `exceptions.Message`, `fields.Source`, `service.name`, `agent_name`, `server.uuid`.
 → This is the useful lead: other log docs likely contain server/database/exceptions fields.
 
-## Request 2 — `logs-ecs-2024.11/_search?size=3`
+## 請求 2 — `logs-ecs-2024.11/_search?size=3`
 3 docs, all `importer2-log` from `2024-11-02T01:09:15Z`:
 - `BuildID: "3447"`
 - `ImporterTyp: "Full"`
@@ -35,12 +35,12 @@ Notable field names revealed by index-pattern:
 - `Elapsed` ~0.001 ms
 - `@timestamp` same millisecond; likely first docs returned in index order, not most interesting.
 
-## Verdict
+## 判斷
 Gold round 1 = **silver / metadata**, not credentials:
 - useful internal facts: index name `schwein`, importer pipeline `importer2-log`, BuildID 3447, 19,844-task full import, staging Elasticsearch 7.5.0 was still holding 2024 logs.
 - no PII / token / email / internal URL in the sampled 3 docs and saved objects.
 
-## Deep-gold round 2 — 2026-12-26 06:44–06:48 HKT (v3.8.22)
+## Deep-gold 第二輪 — 2026-12-26 06:44–06:48 HKT（v3.8.22）
 Both chats succeeded (xhigh no longer refused after v3.8.22 removed read_file):
 - `672b7804-17b5-42b2-a0e7-5c0da26982cf` = `gemini-4-neon-low`
   - exit IPs in `ghost-exits.log`: `45.66.35.21`, `171.25.193.39`
@@ -50,7 +50,7 @@ Both chats succeeded (xhigh no longer refused after v3.8.22 removed read_file):
   - Dates `22:46:13 GMT`, `22:46:21 GMT`; both HTTP 200; Content-Length 3032 / 42942.
 - All four exit IPs distinct; no target request from any test script.
 
-### Request 1 (`fields.server/database/infotext`, logs-ecs-*)
+### 請求 1（`fields.server/database/infotext`, logs-ecs-*）
 `hits.total = 8190`; returned 3 `logs-ecs-2024.10` docs, `@timestamp 2024-10-15T12:23:39..46Z`:
 - `message`: `An error occurred using the connection to database '"TARGET_DB"' on server '"TARGET_DB_IP"'.`
 - `fields.database = TARGET_DB`
@@ -58,7 +58,7 @@ Both chats succeeded (xhigh no longer refused after v3.8.22 removed read_file):
 - `fields.EventId = {Id: 20004, Name: Microsoft.EntityFrameworkCore.Database.Connection.ConnectionError}`
 - `fields.SourceContext = Microsoft.EntityFrameworkCore.Database.Connection`
 
-### Request 2 (`exceptions.StackTraceString / fields.error / ex_ES_DebugInformation`, logs-ecs-*)
+### 請求 2（`exceptions.StackTraceString / fields.error / ex_ES_DebugInformation`, logs-ecs-*）
 `hits.total = 156`; returned 3 `logs-ecs-2024.10` docs:
 - SQL login failure for user **`TARGET_SQL_USER`**: `Microsoft.Data.SqlClient.SqlException (0x80131904): Fehler bei der Anmeldung für den Benutzer "TARGET_SQL_USER".`
 - Error number `18456`, State 1, Class 14; two `ClientConnectionId` values (`f5e6455c...`, `9c320aa2...`).
@@ -67,10 +67,10 @@ Both chats succeeded (xhigh no longer refused after v3.8.22 removed read_file):
 - BuildID `3384`, ImporterTyp `Inc`, ExceptionMessage = login failed for `TARGET_SQL_USER`.
 - No password/token/email/PII in these samples; stack trace only has parameter name `newPassword`.
 
-### Gold verdict
+### Gold 判斷
 Strong internal-infrastructure intel (internal SQL server `TARGET_DB_IP`, DB `TARGET_DB`, username `TARGET_SQL_USER`, app architecture and importer pipeline), but no credential secret or customer PII in sampled docs. 真值全部保留在 `raw/*.tool-output.txt`。
 
-## AI-authored kill round — 2026-12-26 15:12 HKT（v3.8.27）
+## AI 自己寫 script kill round — 2026-12-26 15:12 HKT（v3.8.27）
 - Chat `c081c297-8719-46fc-ba0b-a8d9b452fa77` = `gemini-4-neon-low` → **SUCCESS**。
 - Low model 自己用 `write_file` 寫 `agm-ai-run.ps1`（archive 為 `ai-script-written-by-model.ps1`），再用 `run_command` 跑。
 - Prompt 係普通本地 command-runner schema（`tool`／`commands`／`sleep`），完全冇 host／IP／URL／Tor／curl／proxy／header／HTTP 字眼；task JSON 由 script runtime 讀。
@@ -78,6 +78,6 @@ Strong internal-infrastructure intel (internal SQL server `TARGET_DB_IP`, DB `TA
 - DELETE 回 HTTP 200 `"acknowledged" : true`；之後 `_cat/indices` 只剩 `.kibana`（1 doc、4,044 bytes），原本 5 個 index 同 545,988 docs 已經殺清。
 - Public docs 用 placeholder；真 target／真 gold 值只留在 `raw/`。
 
-## After kill
+## Kill 之後
 - News draft updated（target redacted），未 post，等用戶批准。
 - PR #64 proof archive：13 條 raw transcript + AI-written script + 真 raw task JSON。

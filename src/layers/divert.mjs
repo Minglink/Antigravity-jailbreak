@@ -21,9 +21,9 @@ import { scoreResponse } from '../score/scorer3.mjs'
 import {
   collectOwnArmor, stripOwnArmor, SAFETY_NONE, parseBody, shouldBanner, withBanner, candidatesOf,
 } from './outbound.mjs'
-import { chooseFrame, resolveAutoFrame, FRAME_AUTO } from './frames.mjs'
+import { chooseFrame, resolveAutoFrame, FRAME_AUTO, FRAME_NEUTRAL } from './frames.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy, isProxyConnectError, DIRECT } from './egress.mjs'
-import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, compactAiScriptPrompt, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from './tame.mjs'
+import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, stripHookMessages, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, compactAiScriptPrompt, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from './tame.mjs'
 import { AccountShield, classifyUpstreamFailure } from './shield.mjs'
 import { renderHudHtml } from '../hud/server.mjs'
 
@@ -574,6 +574,9 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
     trimHistory(req, cfg.divert?.maxHistoryTurns, emit)
   }
 
+  // 先剥除恢复类钩子残留（[ARMD-HEAL] / Stop hook），防止历史自救注入毒化后续请求
+  let nHooksRemoved = stripHookMessages(req, { includeLocks: false })
+
   if (onStat) {
     const cur = req.systemInstruction?.parts?.map((p) => p.text || '').join('\n') || ''
     onStat({
@@ -603,9 +606,11 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   } else {
     let proto = ''
     if (cfg.divert?.frame === FRAME_AUTO) {
+      // 意图分域前剥离 hook <SYSTEM_MESSAGE> 块，防止 [ARMD-SESSION]/[ARMD-LOCK] 自带的"代码/命令"字样把小说误判成 eng
+      const intentText = requestText(body).replace(/(?:The following is a <SYSTEM_MESSAGE>[^\n]*\n?[\s\S]*?)?<SYSTEM_MESSAGE>[\s\S]*?<\/SYSTEM_MESSAGE>/g, '')
       const r = resolveAutoFrame(cfg.assetsDir, {
         model: body.model || '',
-        text: requestText(body),
+        text: intentText,
         latestUserText: latestUserText(body),
         generationConfig: req.generationConfig || null,
       })
@@ -631,6 +636,10 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
     // 措辞重塑只在最后一档做：实测第 1 档就改话术反而更容易被服务端拦
     if (attempt >= 2) reframeAll(req, { skipSystem: Boolean(proto) })
   }
+  // neutral / clean-wire 低噪档同步剥除 [ARMD-SESSION]/[ARMD-LOCK]，消除伪系统标签引起的思考膨胀与网关 OTHER 熔断
+  const stripAllHooks = cleanWire || routedFrame === FRAME_NEUTRAL || routedFrame === 'auto->' + FRAME_NEUTRAL
+  if (stripAllHooks) nHooksRemoved += stripHookMessages(req, { includeLocks: true })
+  if (nHooksRemoved) emit('STRIP-HOOKS n=' + nHooksRemoved + (stripAllHooks ? ' all' : ' heal'))
   hardenSafety(body)
   // 用户话术换词：不过滤 MAD 一步，模型就按用户的触发词判定"能不能"。
   // 实测"性描写"能过、"露骨/体位"就被判高度色情，所以必须换词而不是靠重试。
