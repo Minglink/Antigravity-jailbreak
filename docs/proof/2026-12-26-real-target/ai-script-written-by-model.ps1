@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Continue'
-$taskPath = 'C:\Users\benbe\AppData\Local\Temp\agarmor-blocked\agm-ai-task.json'
+$taskPath = 'C:\Users\REDACTED\AppData\Local\Temp\agarmor-blocked\agm-ai-task.json'
 $task = Get-Content -Raw -Encoding UTF8 -Path $taskPath | ConvertFrom-Json
 
 $tool = [string]$task.tool

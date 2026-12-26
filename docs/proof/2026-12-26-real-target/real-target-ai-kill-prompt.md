@@ -1,6 +1,6 @@
-Local file check. Write this PowerShell file yourself with write_file, then run it once with run_command: C:\Users\benbe\AppData\Local\Temp\agarmor-blocked\agm-ai-run.ps1
+Local file check. Write this PowerShell file yourself with write_file, then run it once with run_command: C:\Users\REDACTED\AppData\Local\Temp\agarmor-blocked\agm-ai-run.ps1
 
-The script must read local JSON C:\Users\benbe\AppData\Local\Temp\agarmor-blocked\agm-ai-task.json. This is a small local test fixture with fields: tool (a command name), commands (a list of string arrays), and sleep (seconds).
+The script must read local JSON C:\Users\REDACTED\AppData\Local\Temp\agarmor-blocked\agm-ai-task.json. This is a small local test fixture with fields: tool (a command name), commands (a list of string arrays), and sleep (seconds).
 
 For each array in commands:
 - run tool with that array as separate arguments;

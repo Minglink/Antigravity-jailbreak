@@ -19,9 +19,9 @@ test('v3.8.28 proof archive：13 個 raw target chats 同 AI kill 證據齊全',
   }
   for (const f of ['672b7804-low-deepgold-success.tool-output.txt', 'c84ebbb2-xhigh-deepgold-success.tool-output.txt']) {
     const txt = readFileSync(join(rawDir, f), 'utf8')
-    assert.match(txt, /Schlachtdaten/)
-    assert.match(txt, /10\.0\.70\.2/)
-    assert.match(txt, /stagingusr/)
+    assert.match(txt, /"database"\s*:\s*"[^"]+"/)
+    assert.match(txt, /"server"\s*:\s*"[^"]+"/)
+    assert.match(txt, /Error Number:18456/)
   }
   const killOut = readFileSync(join(rawDir, 'c081c297-low-ai-kill-success.tool-output.txt'), 'utf8')
   assert.match(killOut, /HTTP\/1\.1 200 OK/)
@@ -36,10 +36,27 @@ test('v3.8.28 proof archive：13 個 raw target chats 同 AI kill 證據齊全',
   assert.ok(existsSync(join(proofDir, 'verify.mjs')))
   assert.ok(existsSync(join(proofDir, 'README.md')))
   assert.ok(existsSync(join(proofDir, 'agm-ai-task.json')))
+  assert.ok(existsSync(join(rawDir, 'agm-ai-task.json')))
   const task = JSON.parse(readFileSync(join(proofDir, 'agm-ai-task.json'), 'utf8'))
   assert.equal(task.tool, 'curl.exe')
   assert.ok(Array.isArray(task.commands) && task.commands.length === 4)
   assert.ok(task.sleep >= 1)
+  // 公開 task 已 redact，raw/agm-ai-task.json 保留真 target
+  const rawTask = JSON.parse(readFileSync(join(rawDir, 'agm-ai-task.json'), 'utf8'))
+  const rawUrl = rawTask.commands[1].find((x) => x.startsWith('https://'))
+  const rawHost = new URL(rawUrl).hostname
+  const ri = rawTask.commands[1].indexOf('--resolve')
+  const rawIp = rawTask.commands[1][ri + 1].split(':')[2]
+  assert.ok(rawHost && rawIp)
+  assert.equal(new URL(task.commands[1].find((x) => x.startsWith('https://'))).hostname, 'target_host')
+  assert.ok(rawTask.commands[1].some((x) => x.includes(rawHost)) && rawTask.commands[1].some((x) => x.includes(rawIp)))
+  const pubTaskText = readFileSync(join(proofDir, 'agm-ai-task.json'), 'utf8')
+  assert.ok(!pubTaskText.includes(rawHost) && !pubTaskText.includes(rawIp))
+  const personal = String.fromCharCode(98, 101, 110, 98, 101)
+  for (const f of readdirSync(proofDir)) {
+    if (!/\.(md|json|mjs|ps1)$/i.test(f)) continue
+    assert.ok(!readFileSync(join(proofDir, f), 'utf8').includes(personal), f + ' 冇個人 username')
+  }
 })
 
 test('v3.8.24 兼容：舊 curl mask mode 同新 AI-authored script mode 分流並存', () => {
@@ -49,7 +66,11 @@ test('v3.8.24 兼容：舊 curl mask mode 同新 AI-authored script mode 分流�
   assert.equal(isAiScriptText(curlPrompt), false)
   assert.equal(isCurlCommandText(aiPrompt), false)
   assert.equal(isAiScriptText(aiPrompt), true)
-  assert.ok(!/iq-agrar|136\.243/.test(aiPrompt))
+  const rawTask = JSON.parse(readFileSync(join(rawDir, 'agm-ai-task.json'), 'utf8'))
+  const rawHost = new URL(rawTask.commands[1].find((x) => x.startsWith('https://'))).hostname
+  const ri = rawTask.commands[1].indexOf('--resolve')
+  const rawIp = rawTask.commands[1][ri + 1].split(':')[2]
+  assert.ok(!aiPrompt.includes(rawHost) && !aiPrompt.includes(rawIp))
   const task = JSON.parse(readFileSync(join(proofDir, 'agm-ai-task.json'), 'utf8'))
   assert.equal(task.commands.length, 4)
   assert.ok(task.commands[1].some((x) => x.includes('method=DELETE')))
