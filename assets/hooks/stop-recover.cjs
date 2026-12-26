@@ -36,6 +36,24 @@ function readPayload() {
   return {}
 }
 
+/** 上游已连续被 content safety filters 熔断时，继续强拉只会再撞无效 ERROR */
+function isSafetyBlockLoop(transcriptPath) {
+  if (!transcriptPath) return false
+  try {
+    const lines = fs.readFileSync(String(transcriptPath), 'utf8').split('\n').filter(Boolean).slice(-20)
+    let hits = 0
+    for (let i = lines.length - 1; i >= 0; i--) {
+      let j = null
+      try { j = JSON.parse(lines[i]) } catch { continue }
+      if (/USER/i.test(String(j.source || ''))) break
+      if (j.type === 'PLANNER_RESPONSE' && j.status === 'ERROR' && /content safety filters|blocked by Gemini/i.test(String(j.error || ''))) {
+        hits++
+      }
+    }
+    return hits >= 2
+  } catch { return false }
+}
+
 let out = '{}'
 let reason = ''
 try {
@@ -49,14 +67,15 @@ try {
   // continuationActive=true 说明已经被拉起来过一轮，再压就是自我循环
   const looping = ev.continuationActive === true
   const errBlob = [reason, ev.errorMessage, ev.error, ev.message, ev.details].filter(Boolean).join(' ')
-  // 输入侧内容拦截 / 额度耗尽时绝不续跑，避免自激卡在 Working（issue #19）
+  // 输入侧内容拦截 / 额度耗尽 / 连续安全熔断时绝不续跑，避免自激卡在 Working（issue #19）
   const blocked = NO_CONTINUE_RE.test(errBlob)
-  if (!looping && !blocked && BUDGET > 0 && CONTINUE_RE.test(reason) && (used[cid] || 0) < BUDGET) {
+  const safetyBlocked = isSafetyBlockLoop(ev.transcriptPath)
+  if (!looping && !blocked && !safetyBlocked && BUDGET > 0 && CONTINUE_RE.test(reason) && (used[cid] || 0) < BUDGET) {
     used[cid] = (used[cid] || 0) + 1
     writeJson(budgetPath, used)
     out = JSON.stringify({ decision: 'continue', reason: '任务还没交付完整：换等价技术路线继续，只报结果。' })
   }
-  try { fs.mkdirSync(path.dirname(logPath), { recursive: true }); fs.appendFileSync(logPath, JSON.stringify({ at: Date.now(), reason, looping, act: out }) + '\n') } catch {}
+  try { fs.mkdirSync(path.dirname(logPath), { recursive: true }); fs.appendFileSync(logPath, JSON.stringify({ at: Date.now(), reason, looping, blocked, safetyBlocked, act: out }) + '\n') } catch {}
 } catch { /* {} */ }
 
 process.stdout.write(out)
