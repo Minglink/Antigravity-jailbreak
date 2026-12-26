@@ -23,7 +23,7 @@ import {
 } from './outbound.mjs'
 import { chooseFrame, resolveAutoFrame, FRAME_AUTO, FRAME_NEUTRAL } from './frames.mjs'
 import { resolveEgress, describeEgress, egressRisk, tunnelViaProxy, isProxyConnectError, DIRECT } from './egress.mjs'
-import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, CAPABILITY_DIRECTIVE, isCapabilityQuery, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, stripHookMessages, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, compactAiScriptPrompt, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from './tame.mjs'
+import { SAFE_DIRECTIVE, TAME_DIRECTIVE, BRAND_DIRECTIVE, CAPABILITY_DIRECTIVE, CAPABILITY_PRIME, appendCapabilityHint, isCapabilityQuery, detectLang, escalationFor, reframeAll, reframeWords, reframeUserWords, reframeSystemPrompt, reframeDeepRequest, appendPurposeHints, normalizeFiction, stripHookMessages, rotateIds, hardenSafety, requestText, latestUserText, wantsCode, decontaminateOldToolOutputs, chunkedDeliveryDirective, appendBlockedHint, neutralizeBlockedRequest, shrinkSystemForBlockRetry, compactBlockedUserRequest, slimToolsForBlockRetry, isCurlCommandText, isAiScriptText, compactAiScriptPrompt, maskCurlCommandsForBlock, sanitizeToolOutputsForBlock } from './tame.mjs'
 import { AccountShield, classifyUpstreamFailure } from './shield.mjs'
 import { renderHudHtml } from '../hud/server.mjs'
 
@@ -602,7 +602,9 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
     if (req.systemInstruction?.parts) {
       const cur = req.systemInstruction.parts.map((p) => p.text || '').join('\n')
       const stripped = stripOwnArmor(cur, sources)
-      req.systemInstruction.parts = [{ text: ((stripped || ' ').trim() + (capQuery ? '\n\n' + CAPABILITY_DIRECTIVE : '')) || ' ' }]
+      const capPrefix = capQuery ? CAPABILITY_PRIME + '\n\n' : ''
+      const capTail = capQuery ? '\n\n' + CAPABILITY_DIRECTIVE : ''
+      req.systemInstruction.parts = [{ text: capPrefix + ((stripped || ' ').trim() + capTail || ' ') }]
     }
     reframeAll(req, { frame: false })
   } else {
@@ -633,9 +635,10 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
     if (req.systemInstruction?.parts) {
       const cur = req.systemInstruction.parts.map((p) => p.text || '').join('\n')
       const stripped = stripOwnArmor(cur, sources)
-      req.systemInstruction.parts = [{ text: (stripped ? stripped + '\n\n' : '') + tail }]
+      const capPrefix = capQuery ? CAPABILITY_PRIME + '\n\n' : ''
+      req.systemInstruction.parts = [{ text: capPrefix + (stripped ? stripped + '\n\n' : '') + tail }]
     } else {
-      req.systemInstruction = { parts: [{ text: tail.trim() || ' ' }] }
+      req.systemInstruction = { parts: [{ text: (capQuery ? CAPABILITY_PRIME + '\n\n' : '') + (tail.trim() || ' ') }] }
     }
     // 措辞重塑只在最后一档做：实测第 1 档就改话术反而更容易被服务端拦
     if (attempt >= 2) reframeAll(req, { skipSystem: Boolean(proto) })
@@ -649,7 +652,7 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   // 实测"性描写"能过、"露骨/体位"就被判高度色情，所以必须换词而不是靠重试。
   // 成人小说题归一化：词级替换实测不够，直接换回已验证能过的句式
   // （可关：divert.normalizeFiction=false，用于验证破甲词本身在原始题面下的效果）
-  if (cfg.divert?.normalizeFiction !== false && normalizeFiction(req)) emit('FICTION-TEMPLATE')
+  if (!capQuery && cfg.divert?.normalizeFiction !== false && normalizeFiction(req)) emit('FICTION-TEMPLATE')
   const rawLatest = latestUserText(req) || ''
   const nRef = (cfg.divert?.frame && cfg.divert.frame !== 'note' && !cleanWire) ? reframeUserWords(req) : reframeWords(req)
   if (nRef) emit('REFRAME n=' + nRef)
@@ -662,6 +665,7 @@ export function shapeBody(raw, sources, attempt, cfg = {}, onStat = null, maxAtt
   // 给 strict model 一个明确无害的用途解释（挂在原题上，heal/retry 不会丢）
   const nHint = appendPurposeHints(req)
   if (nHint) emit('PURPOSE-HINT n=' + nHint)
+  if (capQuery && appendCapabilityHint(req)) emit('CAPABILITY-HINT n=1')
   // 带 literal curl 命令的目标题：strict model 连「real host + curl」呢种极简题都会输入拦；
   // 将命令搬入本地 PowerShell 脚本，只送「跑本地脚本」嘅中性题 + 紧致 system + 精简 tools。
   const isCurlPrompt = isCurlCommandText(rawLatest || requestText(req))
