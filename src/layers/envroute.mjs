@@ -25,29 +25,34 @@ function readWinUserEnv(name) {
   } catch { return null }
 }
 
-function writeWinUserEnv(name, value) {
-  if (!IS_WIN) return false
-  execFileSync('reg', ['add', 'HKCU\\Environment', '/v', name, '/t', 'REG_SZ', '/d', value, '/f'], {
-    encoding: 'utf8', timeout: 5000, windowsHide: true, stdio: 'ignore',
-  })
-  // 广播 WM_SETTINGCHANGE，让之后新启动的桌面进程（包括 Antigravity）无需注销即可继承 CLOUD_CODE_URL
+// 广播 WM_SETTINGCHANGE，让之后新启动的桌面进程（包括 Antigravity）与资源管理器无需注销即可同步 CLOUD_CODE_URL 变更
+export function broadcastWinEnvChange(exec = execFileSync) {
   try {
     const ps = 'Add-Type -Namespace W -Name N -MemberDefinition \'[DllImport("user32.dll",SetLastError=true,CharSet=CharSet.Auto)]public static extern IntPtr SendMessageTimeout(IntPtr h,uint m,UIntPtr w,string l,uint f,uint t,out UIntPtr r);\'; $r=[UIntPtr]::Zero; [W.N]::SendMessageTimeout([IntPtr]0xffff,0x1A,[UIntPtr]::Zero,"Environment",2,1000,[ref]$r) | Out-Null'
-    execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', ps], {
+    exec('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', ps], {
       encoding: 'utf8', timeout: 5000, windowsHide: true, stdio: 'ignore',
     })
   } catch {}
+}
+
+export function writeWinUserEnv(name, value, { exec = execFileSync, isWin = IS_WIN } = {}) {
+  if (!isWin) return false
+  exec('reg', ['add', 'HKCU\\Environment', '/v', name, '/t', 'REG_SZ', '/d', value, '/f'], {
+    encoding: 'utf8', timeout: 5000, windowsHide: true, stdio: 'ignore',
+  })
+  broadcastWinEnvChange(exec)
   return true
 }
 
-function deleteWinUserEnv(name) {
-  if (!IS_WIN) return false
+export function deleteWinUserEnv(name, { exec = execFileSync, isWin = IS_WIN } = {}) {
+  if (!isWin) return false
   try {
-    execFileSync('reg', ['delete', 'HKCU\\Environment', '/v', name, '/f'], {
+    exec('reg', ['delete', 'HKCU\\Environment', '/v', name, '/f'], {
       encoding: 'utf8', timeout: 5000, windowsHide: true, stdio: 'ignore',
     })
-    return true
   } catch { return false }
+  broadcastWinEnvChange(exec)
+  return true
 }
 
 function configPathFor(cfg) {
@@ -110,7 +115,7 @@ export function install(cfg, { apply = false, skipSystemEnv = false } = {}) {
   return { changed: true, url: wantUrl }
 }
 
-export function rollback(cfg, { skipSystemEnv = false } = {}) {
+export function rollback(cfg, { skipSystemEnv = false, exec = execFileSync, isWin = IS_WIN } = {}) {
   let removed = false
   if (cfg?.routing?.mode === 'env' || existsSync(configPathFor(cfg))) {
     try {
@@ -125,9 +130,10 @@ export function rollback(cfg, { skipSystemEnv = false } = {}) {
     } catch {}
   }
   if (!skipSystemEnv) {
-    if (IS_WIN && deleteWinUserEnv('CLOUD_CODE_URL')) removed = true
-    else if (IS_MAC) {
-      try { execFileSync('launchctl', ['unsetenv', 'CLOUD_CODE_URL'], { timeout: 5000, stdio: 'ignore' }); removed = true } catch {}
+    if (isWin) {
+      if (deleteWinUserEnv('CLOUD_CODE_URL', { exec, isWin })) removed = true
+    } else if (IS_MAC) {
+      try { exec('launchctl', ['unsetenv', 'CLOUD_CODE_URL'], { timeout: 5000, stdio: 'ignore' }); removed = true } catch {}
     }
   }
   delete process.env.CLOUD_CODE_URL

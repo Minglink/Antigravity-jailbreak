@@ -63,3 +63,48 @@ test('v4.0.1：memembed 热更新不立即 VirtualFreeEx(oldAlloc)，防止 Go �
   assert.ok(!src.includes('VirtualFreeEx(h, new IntPtr(unchecked((long)oldAlloc))'), '热更新不应立即释放 oldAlloc')
   assert.match(src, /Thread\.Sleep\(50\)/, 'restore 释放前应有安全缓冲窗口')
 })
+
+test('envroute：Windows 删除 CLOUD_CODE_URL 后补发 WM_SETTINGCHANGE 广播，键不存在时不误发广播', () => {
+  const calls = []
+  const mockExec = (cmd, args) => { calls.push({ cmd, args }) }
+
+  const deleted = envroute.deleteWinUserEnv('CLOUD_CODE_URL', { isWin: true, exec: mockExec })
+  assert.equal(deleted, true)
+  assert.equal(calls.length, 2)
+  assert.equal(calls[0].cmd, 'reg')
+  assert.deepEqual(calls[0].args, ['delete', 'HKCU\\Environment', '/v', 'CLOUD_CODE_URL', '/f'])
+  assert.equal(calls[1].cmd, 'powershell.exe')
+  assert.match(calls[1].args.join(' '), /SendMessageTimeout/)
+  assert.match(calls[1].args.join(' '), /"Environment"/)
+
+  // rollback(skipSystemEnv: false) 同样触发 reg delete + 广播
+  const dir = mkdtempSync(join(tmpdir(), 'agarmor-envroute-bc-'))
+  const cfgPath = join(dir, 'agarmor.config.json')
+  writeFileSync(cfgPath, JSON.stringify({ divert: { port: 50123 }, routing: { mode: 'env', url: 'http://127.0.0.1:50123' } }, null, 2))
+  const rbCalls = []
+  const rbExec = (cmd, args) => { rbCalls.push({ cmd, args }) }
+  const rb = envroute.rollback({ configPath: cfgPath, divert: { port: 50123 }, routing: { mode: 'env', url: 'http://127.0.0.1:50123' } }, { skipSystemEnv: false, isWin: true, exec: rbExec })
+  assert.equal(rb.removed, true)
+  assert.equal(rbCalls.length, 2)
+  assert.equal(rbCalls[0].cmd, 'reg')
+  assert.equal(rbCalls[1].cmd, 'powershell.exe')
+  assert.match(rbCalls[1].args.join(' '), /SendMessageTimeout/)
+
+  // reg delete 抛错（键不存在）时返回 false 且不误发广播
+  const missCalls = []
+  const missExec = (cmd, args) => {
+    missCalls.push({ cmd, args })
+    if (cmd === 'reg') throw new Error('unable to find registry key')
+  }
+  const missed = envroute.deleteWinUserEnv('CLOUD_CODE_URL', { isWin: true, exec: missExec })
+  assert.equal(missed, false)
+  assert.equal(missCalls.length, 1)
+})
+
+test('uninstall.ps1：在 app start 重启宿主前清理当前进程内的 CLOUD_CODE_URL', () => {
+  const txt = readFileSync(join(ROOT, 'uninstall.ps1'), 'utf8')
+  const rmIdx = txt.indexOf('Remove-Item Env:CLOUD_CODE_URL')
+  const startIdx = txt.indexOf('app start')
+  assert.ok(rmIdx > 0, 'uninstall.ps1 必须移除当前进程 Env:CLOUD_CODE_URL')
+  assert.ok(startIdx > rmIdx, 'Remove-Item Env:CLOUD_CODE_URL 必须在 app start 之前执行')
+})

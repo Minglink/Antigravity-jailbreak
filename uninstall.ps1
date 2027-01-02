@@ -1,4 +1,4 @@
-﻿# 无限N代-反重力 · 卸载（完整回到原样）
+# 无限N代-反重力 · 卸载（完整回到原样）
 
 $ErrorActionPreference = 'Continue'
 try { $PSNativeCommandUseErrorActionPreference = $false } catch {}
@@ -57,6 +57,8 @@ try {
 } catch {}
 
 Write-Host ''
+# 清除当前 PowerShell 进程内残留的零改盘环境变量，避免重启后的 Antigravity 继承已停用的本地代理地址
+Remove-Item Env:CLOUD_CODE_URL -ErrorAction SilentlyContinue
 Write-Host '[*] 重启 Antigravity' -ForegroundColor Cyan
 & node $Cli app start | Out-Null
 
